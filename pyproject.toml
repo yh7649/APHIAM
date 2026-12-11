@@ -1,0 +1,65 @@
+[build-system]
+requires = ["flit_core >=3.2,<4"]
+build-backend = "flit_core.buildapi"
+
+[project]
+name = "aphiam"
+version = "1.0.0"
+description = "Air pollution and health impacts of GCAM scenarios, at high resolution with region-specific data"
+authors = [
+  { name = "Yehyun Hong" },
+]
+license = { file = "LICENSE" }
+readme = "README.md"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+]
+requires-python = ">=3.11"
+dependencies = [
+    "geopandas==1.1.4",
+    "matplotlib==3.10.9",
+    "numpy==2.4.6",
+    "pandas==3.0.3",
+    "pyarrow==24.0.0",
+    "pyshp==3.1.4",
+    "python-dotenv==1.2.2",
+    "pyyaml==6.0.3",
+    "scipy==1.17.1",
+]
+
+[project.scripts]
+aphiam = "aphiam.run.cli:main"
+
+[project.optional-dependencies]
+# The local web app (`aphiam app`): a Python server, no JavaScript build step. A preview, not
+# ready in v1, which ships the command line only (docs/app.md).
+app = [
+    "jinja2==3.1.6",
+    "starlette==1.10.0",
+    "uvicorn==0.54.0",
+]
+dev = [
+    "aphiam[app]",
+    "httpx==0.28.1",
+    "pytest==9.0.3",
+    "ruff==0.15.16",
+]
+
+[tool.flit.module]
+name = "aphiam"
+
+[tool.ruff]
+line-length = 99
+src = ["src"]
+include = ["pyproject.toml", "src/**/*.py", "tests/**/*.py"]
+
+[tool.ruff.lint]
+extend-select = ["I"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["aphiam"]
+force-sort-within-sections = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

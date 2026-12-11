@@ -1,0 +1,21 @@
+# The default InMAP: the latest public Global InMAP release when this APHIAM version was
+# released. `aphiam inmap` installs it into .cache/inmap, and every run records the version.
+# Another InMAP (a fork adapted for a region, say) gets its own file here, named by the
+# region config's `inmap:` key. Name its method when it is pinned. Building a fork from
+# source is in development.
+label: Global InMAP
+version: v1.9.6
+release_url: https://github.com/spatialmodel/inmap/releases/tag/v1.9.6
+source_commit: 7b665744065a447d2f2a64aa7124c043ef5b8b2e
+# The upstream v1.9.6 tag retains Version = "1.9.0" in framework.go.
+expected_executable_version_output: InMAP v1.9.0
+model_data_version: v1.1.0
+model_data_record: https://doi.org/10.5281/zenodo.6189451
+model_data_filename: EvaluationData_v1.1.0.zip
+model_data_md5: f1b3e2544e6939c9dd6f9a2295f95b3c
+emission_units: kg/year
+# What installing takes, shown before anything is downloaded (measured on macOS arm64).
+disk_gb:
+  download: 1.3
+  total: 7.4
+download_minutes: 10-30

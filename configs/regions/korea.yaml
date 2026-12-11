@@ -1,0 +1,93 @@
+# South Korea. APHIAM reads this to know which GCAM region to read from the scenarios and
+# which data packages supply the region's emissions, health baseline and monitor data.
+# The layout is in docs/regions.md, and what each package must write is in docs/schemas/.
+region: korea
+name: South Korea
+
+gcam:
+  # The region's name inside GCAM output, and the years read from every scenario.
+  region: South Korea
+  years: [2021, 2025, 2030, 2035, 2040, 2045, 2050]   # aphiam-R5 (korea-years-2021-2050)
+
+activity:
+  # gcam: GCAM's own power sector. macro: a MACRO run instead (in development).
+  power_sector: gcam
+
+emissions:
+  # package: nzk-emissions computes the masses from GCAM's activity and Korean factors.
+  # gcam: GCAM's own non-CO2 masses, spatially allocated by nzk-emissions (through
+  # gcam_mass_args below).
+  mass: package
+
+# The InMAP release in configs/inmap/ to run.
+inmap: global_inmap
+
+providers:
+  # Each package is installed at its pinned commit by `aphiam install`, and every run
+  # checks the installed commit and the one in the package's manifest against the pin.
+  emissions:
+    package: nzk-emissions
+    extras: [spatial]
+    # Release v1.0.1 (2026-12-10), which fixes four spatial allocation bugs.
+    source: git+https://github.com/yh7649/nzk-emissions.git@fe8f1acdbe8bea5474a31df8ff9f77a293972496
+    commit: fe8f1acdbe8bea5474a31df8ff9f77a293972496
+    # --power-factors picks power's emission factors: capss_only (calibrated to CAPSS 2021,
+    # like every other source) or kepco (KEPCO's uncalibrated, facility-reported factors,
+    # from the nzk-emissions-kepco plug-in). To use kepco, change it here and add the plug-in
+    # at its release's commit under plugins: (docs/regions.md). Installing the plug-in alone
+    # changes no factor, so it is left out while the setting is capss_only.
+    # --years builds the bundle for gcam.years (APHIAM fills {years}, one argument per year).
+    command: [nzk-emissions, build, --activity, "{activity_dir}", --output-dir, "{output_dir}",
+              --power-factors, capss_only, --years, "{years}"]
+    home_env: NZK_EMISSIONS_HOME
+    schema: aphiam/emissions-bundle/2
+    gcam_mass_args: [--mass-source, gcam]
+  health:
+    package: nzk-health
+    source: git+https://github.com/yh7649/nzk-health.git@50656ae4c5c12306c4cc6c2511f32f2061276a32
+    commit: 50656ae4c5c12306c4cc6c2511f32f2061276a32   # v0.2.0
+    command: [nzk-health, build, --output-dir, "{output_dir}"]
+    home_env: NZK_HEALTH_HOME
+    schema: aphiam/health-baseline/1
+    # Keys the package reads from .env. APHIAM asks for a missing one before running it.
+    credentials:
+      - env: KOSIS_API_KEY
+        description: KOSIS Open API key (free), for the first download of the tables
+        url: https://kosis.kr/openapi/
+  air_quality:
+    package: nzk-airquality
+    # Release v0.3.1 (2026-12-11). PM10 is no longer checked against PM2.5 (aq-Q5).
+    source: git+https://github.com/yh7649/nzk-airquality.git@b42362d59fbdfdcc9d3ff4c176617170277b3813
+    commit: b42362d59fbdfdcc9d3ff4c176617170277b3813
+    command: [nzk-airquality, build, --start-year, "{evaluation_year}", --end-year,
+              "{evaluation_year}", --output-dir, "{output_dir}"]
+    home_env: NZK_AIRQUALITY_HOME
+    schema: aphiam/airquality-obs/2
+    credentials:
+      - env: DATA_GO_KR_API_KEY
+        description: data.go.kr API key (free), for the AirKorea station list
+        url: https://www.data.go.kr
+
+health:
+  # gcam (recommended): GCAM's national population, split across districts and ages by the
+  # health baseline. baseline: the baseline's own counts, apart from GCAM's population.
+  population: gcam
+
+compare:
+  # The evaluation year: the reference scenario's InMAP simulation is compared with this
+  # year's monitor means. (Separately, the emission factors are calibrated to CAPSS 2021, so
+  # 2021 emissions equal CAPSS totals by construction, except power when the build runs with
+  # --power-factors kepco.)
+  year: 2021
+  # The run stops when more than this share of analysis-ready monitors has no coordinates,
+  # or more than this share of the selected ones falls outside the InMAP grid.
+  max_unlocated_share: 0.05
+  # Left out of the comparison and reported as the all_stations sensitivity case: roadside
+  # (도로변대기 -> traffic) and port (항만 -> industrial) monitors.
+  exclude_station_types: [traffic, industrial]
+  # The monitor table's column compared with InMAP.
+  observed_column: annual_mean
+
+run:
+  # The scenario every other one is compared with.
+  reference_scenario: ref

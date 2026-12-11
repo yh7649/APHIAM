@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it using the metadata below."
+type: software
+title: "APHIAM: Air Pollution and Health Integrated Assessment Model"
+abstract: >-
+  Air pollution and health impacts of GCAM scenarios, at high resolution and with
+  region-specific data: regional emissions from GCAM activity, PM2.5 from InMAP, and
+  attributable deaths by admin unit with health impact functions of the BenMAP-CE form.
+authors:
+  - family-names: "Hong"
+    given-names: "Yehyun"
+    affiliation: "Princeton University"
+version: 1.0.0
+license: MIT
+repository-code: "https://github.com/yh7649/APHIAM"
+url: "https://github.com/yh7649/APHIAM"
+keywords:
+  - air pollution
+  - health impact assessment
+  - GCAM
+  - InMAP
+  - integrated assessment model
+  - decarbonization
