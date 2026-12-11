@@ -161,6 +161,9 @@ third-party material it uses keeps its own terms.
   Health Effects Institute, all rights reserved. APHIAM uses only its factual values, one
   quoted sentence and two table titles, each cited by page. Burnett et al. (2018), *PNAS* SI
   Appendix Table S2, is CC BY-NC-ND 4.0. APHIAM transcribes only its factual parameters.
+  Decision aphiam-H3 takes how the primary CRF is specified from
+  [Huang et al. (2025)](https://doi.org/10.1016/j.oneear.2025.101232), *One Earth*, CC BY
+  4.0, which supplies no values.
 - **Quotations in [`docs/glossary.md`](docs/glossary.md)** stay under their sources'
   copyright. Each is used with attribution and cited with a locator.
 
