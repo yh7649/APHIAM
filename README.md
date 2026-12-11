@@ -65,13 +65,14 @@ package must write.
 Any other GCAM region can run once someone builds its three data packages in the layouts of
 [`docs/schemas/`](docs/schemas/README.md).
 
-### Replicating the Net Zero Korea study
+### Reproducing the Korea results
 
-APHIAM was built together with the Net Zero Korea (NZK) study, a Princeton University and
-KAIST collaboration, and Korea is its first region. APHIAM itself holds no Korean data. To
-reproduce the study you also need:
+APHIAM was built for Net Zero Korea (NZK), a Princeton University and KAIST collaboration that
+supports Korea's national decarbonization. Its first use is estimating the air pollution and
+health impacts of the collaboration's GCAM-KAIST scenarios for Korea, so Korea is its first
+region. APHIAM itself holds no Korean data. To reproduce the Korea results you also need:
 
-- **The NZK data packages.** `make install` installs
+- **The Korea data packages** (`nzk-` stands for Net Zero Korea). `make install` installs
   [nzk-emissions](https://github.com/yh7649/nzk-emissions),
   [nzk-health](https://github.com/yh7649/nzk-health) and
   [nzk-airquality](https://github.com/yh7649/nzk-airquality) at the commits
@@ -83,11 +84,10 @@ reproduce the study you also need:
   nzk-airquality needs `DATA_GO_KR_API_KEY` ([data.go.kr](https://www.data.go.kr)). Put them
   in `.env` (from `.env.example`) or set them with `aphiam keys set NAME`. `aphiam keys` lists
   the ones still missing.
-- **The study's GCAM scenarios.** They come from GCAM-KAIST, and none of these repositories
-  includes them.
+- **The GCAM-KAIST scenarios.** None of these repositories includes them.
 
 Another country's packages work the same way once they write the layouts in
-[`docs/schemas/`](docs/schemas/README.md). The NZK packages are the working example.
+[`docs/schemas/`](docs/schemas/README.md). The Korea packages are the working example.
 
 ## Project layout
 
