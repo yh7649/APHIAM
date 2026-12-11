@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>APHIAM</title>
 <link rel="stylesheet" href="/static/app.css">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%233b6ea5'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16'/%3E%3Crect x='3' y='10' width='10' height='3' fill='%23fff'/%3E%3C/svg%3E">
 <script>
   window.APHIAM = {
     version: {{ version | tojson }},
@@ -19,18 +19,22 @@
 <body>
 <a class="skip" href="#main">Skip to the main panel</a>
 <div class="app" id="app">
-  <nav class="sidebar" aria-label="Sections">
-    <div class="brand">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <div>
-        <div class="brand-name">APHIAM</div>
-        <div class="brand-sub">v{{ version }}</div>
-      </div>
+  <header class="masthead">
+    <div>
+      <div class="name">APHIAM</div>
+      <p class="what">Air pollution and health impacts of GCAM scenarios, for one region at a time</p>
     </div>
+    <div class="meta">
+      <div>version {{ version }}</div>
+      <div>127.0.0.1 only, nothing leaves this machine</div>
+    </div>
+  </header>
+
+  <nav class="sidebar" aria-label="Sections">
     <div class="region-picker">
       <label for="region-select">Region</label>
       <select id="region-select" aria-describedby="region-note"></select>
-      <div id="region-note" class="muted small"></div>
+      <div id="region-note"></div>
     </div>
     <ul class="nav" id="nav" role="list">
       <li><a href="#setup" data-screen="setup"><span class="nav-n">1</span>Setup</a></li>
@@ -40,13 +44,10 @@
       <li><a href="#analysis" data-screen="analysis"><span class="nav-n">5</span>Analysis</a></li>
       <li><a href="#history" data-screen="history"><span class="nav-n">6</span>History</a></li>
       <li><a href="#settings" data-screen="settings"><span class="nav-n">7</span>Settings</a></li>
-      <li class="nav-sep" aria-hidden="true"></li>
+      <li class="nav-sep" aria-hidden="true">For data builders</li>
       <li><a href="#build" data-screen="build"><span class="nav-n">+</span>Build a region</a></li>
     </ul>
-    <div class="sidebar-foot">
-      <button type="button" class="link" id="theme-toggle" aria-pressed="false">Dark theme</button>
-      <div class="muted small">Local and private: 127.0.0.1 only.</div>
-    </div>
+    <div class="sidebar-foot">The app runs <code>aphiam</code> commands on this machine and shows each one in the log.</div>
   </nav>
 
   <main class="main" id="main" tabindex="-1">
@@ -57,10 +58,10 @@
   <section class="console" id="console" aria-label="Command log">
     <div class="console-head">
       <strong>Command log</strong>
-      <span class="muted small">Every button writes the exact <code>aphiam</code> command here, with its output. You can type one too.</span>
+      <span class="muted small">Every button writes its exact <code>aphiam</code> command here, with the output. You can type one too.</span>
       <span class="grow"></span>
-      <span id="console-status" class="muted small"></span>
-      <button type="button" class="link" id="console-toggle" aria-expanded="true" aria-controls="console-body">Hide</button>
+      <span id="console-status" class="small"></span>
+      <button type="button" class="link small" id="console-toggle" aria-expanded="true" aria-controls="console-body">Hide</button>
     </div>
     <div id="console-body">
       <pre id="log" class="log" tabindex="0" aria-label="Command output"></pre>
@@ -70,7 +71,7 @@
         <button type="submit" class="btn">Run</button>
         <button type="button" class="btn danger hidden" id="cancel-button">Cancel</button>
       </form>
-      <div id="command-help" class="muted small">Commands run exactly as typed; <code>aphiam</code> defaults to <code>--region korea</code>, so add <code id="command-region-hint">--region &lt;region&gt;</code> for another. Up/down arrows recall earlier commands.</div>
+      <div id="command-help" class="muted">Commands run exactly as typed. Without a region, <code>aphiam</code> uses <code>--region korea</code>, so add <code id="command-region-hint">--region &lt;region&gt;</code> for another. The up and down arrows recall earlier commands.</div>
     </div>
   </section>
 </div>
@@ -79,7 +80,7 @@
   <div class="modal-card">
     <h2 id="notice-title">Data use and privacy</h2>
     <ul id="notice-list"></ul>
-    <p class="muted small">The formal user agreement comes later. Read more in the README's "Data use and privacy".</p>
+    <p class="muted small">The formal user agreement comes later. The README's section "Data use and privacy" says more.</p>
     <div class="row">
       <button type="button" class="btn primary" id="notice-accept">I understand</button>
     </div>
@@ -91,8 +92,8 @@
     <h2 id="confirm-title">Confirm</h2>
     <div id="confirm-body"></div>
     <div class="row">
-      <button type="button" class="btn" id="confirm-no">Cancel</button>
       <button type="button" class="btn primary" id="confirm-yes">Continue</button>
+      <button type="button" class="btn" id="confirm-no">Cancel</button>
     </div>
   </div>
 </div>

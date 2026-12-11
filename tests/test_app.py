@@ -71,6 +71,20 @@ def test_page_and_state(client: TestClient) -> None:
     assert client.post("/api/region", json={"region": "korea"}).json()["region"]["name"] == "korea"
 
 
+def test_page_loads_nothing_from_the_network(client: TestClient) -> None:
+    """The app works offline: its fonts are bundled with their licence, and no file of the
+    page names another host."""
+    for name in ("IBMPlexSans-Regular", "IBMPlexSans-SemiBold", "IBMPlexSans-Bold"):
+        assert client.get(f"/static/fonts/{name}.woff2").status_code == 200
+    for name in ("IBMPlexMono-Regular", "IBMPlexMono-SemiBold"):
+        assert client.get(f"/static/fonts/{name}.woff2").status_code == 200
+    assert "SIL OPEN FONT LICENSE" in client.get("/static/fonts/OFL.txt").text.upper()
+    for path in ("/", "/static/app.css", "/static/app.js"):
+        text = client.get(path).text
+        assert "googleapis" not in text and "@import" not in text
+        assert not [url for url in text.split("url(")[1:] if url.lstrip("\"'").startswith("http")]
+
+
 def test_setup_screen_reports_packages_inmap_keys_and_the_chain(client: TestClient) -> None:
     data = client.get("/api/setup").json()
     assert {p["role"] for p in data["packages"]} == {"emissions", "health", "air_quality"}

@@ -209,7 +209,7 @@ def install_notice(settings: dict[str, Any]) -> str:
         f"Installing {settings.get('label', settings['name'])}: InMAP {settings['version']} "
         f"and model data {settings['model_data_version']}. This downloads about "
         f"{disk.get('download', '?')} GB once and takes about {disk.get('total', '?')} GB "
-        f"of disk under {INMAP_CACHE_DIR}; expect {settings.get('download_minutes', '?')} "
+        f"of disk under {INMAP_CACHE_DIR}. Expect {settings.get('download_minutes', '?')} "
         "minutes on a fast connection."
     )
 

@@ -17,9 +17,14 @@ for the release after v1.
 - **Users are GCAM modelers**, not air quality or health specialists. They drop GCAM output
   in, pick their region, and get emissions, PM2.5 and health impacts against a reference
   scenario. The second group is data builders, who prepare a region's data packages.
-- **Look.** Clean and calm, in the spirit of GCAM's ModelInterface, with a sidebar of
-  sections and a main panel. Make it modern and readable rather than a copy of
-  ModelInterface.
+- **Look.** A Swiss engineering report, the direction the project owner chose on
+  2026-12-11, with a sidebar of sections and a main panel as in GCAM's ModelInterface. Black
+  on white, grey (#6B6B6B) for muted text, and one red (#C8102E) only for what needs the
+  user: a decision, an error, the cluster suggestion. IBM Plex Sans for text and Plex Mono
+  for numbers, paths, commands and IDs, bundled in `static/fonts/` under the SIL Open Font
+  License so the app works offline. Panels are ruled off with 1px black lines and have
+  square corners. A black fill marks the current section and the main action, and numbers
+  sit in tables. There is no dark theme, because the palette is fixed.
 - **The app is only a front end.** The CLI (`src/aphiam/run/cli.py`, `run/steps.py`) is the engine.
   Every action the app takes is an `aphiam` command, run as one, and shown to the user. Never
   put model logic in the app (`AGENTS.md`).

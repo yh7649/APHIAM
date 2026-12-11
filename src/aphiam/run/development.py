@@ -17,8 +17,8 @@ FEATURES = {
         "run before the emissions step"
     ),
     "inmap_fork": (
-        "Building InMAP from a fork's source (a `build_from` link in configs/inmap/); "
-        "a fork that publishes release binaries can be pinned like Global InMAP"
+        "Building InMAP from a fork's source (a `build_from` link in configs/inmap/). "
+        "A fork that publishes release binaries can be pinned like Global InMAP"
     ),
     "inmap_data": "Choosing other InMAP model data files than the pinned release's",
     "cluster_submit": (
@@ -37,10 +37,10 @@ FEATURES = {
     ),
     "non_co2_comparison": (
         "GCAM's own non-CO2 emissions compared with the regional ones, by sector, pollutant "
-        "and year; needs the factor table planned for the emissions schema"
+        "and year. Needs the factor table planned for the emissions schema"
     ),
     "factor_inventory": (
-        "The emission factor table GCAM developers can feed back; needs the "
+        "The emission factor table GCAM developers can feed back. Needs the "
         "factor table planned for the emissions schema"
     ),
 }
