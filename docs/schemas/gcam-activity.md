@@ -19,7 +19,10 @@ The manifest holds `schema`, `producer` (APHIAM's commit), `gcam_region`, `years
 
 `years` are the periods the activity step read (`gcam.years` in the region config). A
 scenario's model years are its `years_found`: the first of `years`, then every listed period
-up to the scenario's own last one, so scenarios may end in different years. A scenario with
+up to the scenario's own last one, so scenarios may end in different years. A model year is
+one GCAM solved, with technology activity. GCAM writes its population to 2100 even for a
+scenario that stops at 2050, so a year with only the population row is not one, and the table
+leaves it out. A scenario with
 a gap (the first year missing, or a listed period before its last one) stops the run before
 the emissions step (aphiam-R5). An emissions package should build each scenario's own years.
 

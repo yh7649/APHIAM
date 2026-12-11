@@ -54,7 +54,7 @@ ACTIVITY_SCHEMA = "aphiam/gcam-activity/1"
 XML_SUFFIXES = (".xml.zip", ".zip", ".xml")
 NOT_A_LABEL = re.compile(r"[^A-Za-z0-9._-]+")
 # Bump when the extracted table changes, so cached extractions are redone.
-EXTRACTOR_VERSION = 1
+EXTRACTOR_VERSION = 2
 EMISSIONS_EXTRACTOR_VERSION = 1
 
 
@@ -342,7 +342,12 @@ def extract(
             years=years,
         )
         info = {"scenario_name": source.scenario_name, "scenario_date": source.scenario_date}
-    found = sorted(int(year) for year in activity["year"].unique())
+    # aphiam-R5 (korea-years-2021-on-five-year-steps): a model year is one GCAM solved, with
+    # technology activity. GCAM writes its population to the end of its time horizon even when
+    # the scenario stopped sooner, so a year with only the population row is dropped.
+    solved = activity.loc[activity["sector_type"] != "demographics", "year"].unique()
+    activity = activity.loc[activity["year"].isin(solved)].reset_index(drop=True)
+    found = sorted(int(year) for year in solved)
     metadata = {
         "label": source.label,
         "kind": source.kind,

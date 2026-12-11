@@ -292,7 +292,11 @@ def test_extraction_is_cached_until_the_source_changes(tmp_path: Path) -> None:
     (scenario,) = discover(folder)
     cache = tmp_path / "cache"
     first, meta = extract(scenario, region=REGION, years=YEARS, cache_dir=cache)
-    assert not meta["cached"] and meta["years_missing"] == [] and meta["rows"] == len(EXPECTED)
+    # aphiam-R5: 2025 has only GCAM's population, which runs past a scenario's last solved
+    # period, so it is not a model year and its row is dropped.
+    assert not meta["cached"] and meta["rows"] == len(EXPECTED) - 1
+    assert meta["years_found"] == [2015, 2021] and meta["years_missing"] == [2025]
+    assert 2025 not in set(first["year"])
     again, meta = extract(scenario, region=REGION, years=YEARS, cache_dir=cache)
     assert meta["cached"]
     pd.testing.assert_frame_equal(first, again)
@@ -339,7 +343,8 @@ def test_manifest_records_sources_population_and_producer(tmp_path: Path) -> Non
     (scenario,) = manifest["scenarios"]
     digest = hashlib.sha256(source.read_bytes()).hexdigest()
     assert scenario["source_sha256"] == {"ref.xml": digest}
-    assert scenario["population_thousands"] == {"2021": 51830.0, "2025": 51700.0}
+    # 2025 has GCAM's population but no solved activity, so it is not a model year (aphiam-R5).
+    assert scenario["population_thousands"] == {"2021": 51830.0}
     assert scenario["table"] == "ref.csv"
 
 
