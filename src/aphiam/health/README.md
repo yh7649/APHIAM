@@ -123,11 +123,11 @@ Both sources assume the baseline's age bands cover every age, since GCAM's total
 everyone. A baseline with only some ages (25 and over, say) would, with `baseline`, have its
 total pulled toward the whole country's.
 
-G(t) runs through the model years the run lists (`gcam.years` in the region config), because
-the activity step reads GCAM's population only for those. So g at T, and G(t) between model
-years, depend on that list. A run that drops a period around T, or lists only 2021 and 2050,
-gets different populations past T for the same scenario. List every GCAM period from before
-T to the last year.
+G(t) runs through the scenario's model years (the periods of `gcam.years` in the region
+config up to the scenario's last one), because the activity step reads GCAM's population
+only for those. So g at T, and G(t) between model years, depend on that list. A run that
+drops a period around T, or lists only 2021 and 2050, gets different populations past T for
+the same scenario. List every GCAM period from before T to the last year.
 
 For Korea with GCAM-KAIST's population, Sejong grows about 0.9% a year at 2042 while GCAM
 falls about 0.5%. Joined, Sejong keeps growing until 2048 and then falls with GCAM. The

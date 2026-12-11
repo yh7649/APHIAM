@@ -5,12 +5,12 @@ region: korea
 name: South Korea
 
 gcam:
-  # The region's name inside GCAM output, and the years read from every scenario: 2021, then
-  # every five-year period to the scenarios' last (aphiam-R5,
-  # korea-years-2021-on-five-year-steps). A scenario that lacks one of them stops the run
-  # after the activity step, with the missing years named. For scenarios that end sooner,
-  # end this list at their last period, but drop no period in between: past the health
-  # baseline's last year (2042) the population follows a curve through these years
+  # The region's name inside GCAM output, and the periods read from every scenario: 2021,
+  # then every five-year period to 2100 (aphiam-R5, korea-years-2021-on-five-year-steps).
+  # Each scenario runs from 2021 to its own last period among these, so scenarios that end
+  # in 2050 run to 2050. A scenario that lacks 2021, or a period before its last one, stops
+  # the run after the activity step, with the missing years named. Past the health
+  # baseline's last year (2042) the population follows a curve through these periods
   # (aphiam-H7).
   region: South Korea
   years: [2021, 2025, 2030, 2035, 2040, 2045, 2050, 2055, 2060, 2065, 2070, 2075, 2080, 2085,
@@ -43,9 +43,9 @@ providers:
     # from the nzk-emissions-kepco plug-in below). To use kepco, change only that word.
     # Installing the plug-in alone changes no factor
     # (aphiam-R3, korea-kepco-plugin-listed-capss-only-default).
-    # --years builds the bundle for gcam.years (APHIAM fills {years}, one argument per year).
+    # The bundle holds every year of each scenario's activity from 2021 on (aphiam-R5).
     command: [nzk-emissions, build, --activity, "{activity_dir}", --output-dir, "{output_dir}",
-              --power-factors, capss_only, --years, "{years}"]
+              --power-factors, capss_only]
     home_env: NZK_EMISSIONS_HOME
     schema: aphiam/emissions-bundle/2
     gcam_mass_args: [--mass-source, gcam]

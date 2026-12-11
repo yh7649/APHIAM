@@ -17,6 +17,12 @@ The manifest holds `schema`, `producer` (APHIAM's commit), `gcam_region`, `years
 `source_sha256` (every source file), `rows`, `years_found`, `years_missing`,
 `population_thousands` by year, and `table`.
 
+`years` are the periods the activity step read (`gcam.years` in the region config). A
+scenario's model years are its `years_found`: the first of `years`, then every listed period
+up to the scenario's own last one, so scenarios may end in different years. A scenario with
+a gap (the first year missing, or a listed period before its last one) stops the run before
+the emissions step (aphiam-R5). An emissions package should build each scenario's own years.
+
 ## `<label>.csv`
 
 The table has one row per technology flow and year.

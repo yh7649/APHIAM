@@ -221,19 +221,43 @@ def emissions_mass(region: Region, options: RunOptions) -> str:
 
 
 # aphiam-R5 (korea-years-2021-on-five-year-steps)
+def scenario_years(manifest: dict[str, Any]) -> dict[str, list[int]]:
+    """Each scenario's model years: the activity's listed years (gcam.years) it holds."""
+    listed = sorted(int(year) for year in manifest.get("years") or ())
+    own = {}
+    for scenario in manifest.get("scenarios", []):
+        missing = {int(year) for year in scenario.get("years_missing") or ()}
+        own[str(scenario["label"])] = [year for year in listed if year not in missing]
+    return own
+
+
+# aphiam-R5 (korea-years-2021-on-five-year-steps)
 def check_activity_years(manifest: dict[str, Any], region: Region) -> None:
-    """Stop when a scenario lacks a model year that gcam.years lists, before any later step."""
-    gaps = {
-        str(s["label"]): s["years_missing"]
-        for s in manifest.get("scenarios", [])
-        if s.get("years_missing")
-    }
-    if gaps:
-        listed = ", ".join(f"{label} lacks {years}" for label, years in sorted(gaps.items()))
+    """Stop when a scenario has a gap in its model years, before any later step.
+
+    gcam.years lists the periods a run reads, and each scenario runs from the first of them
+    to its own last period. A scenario that ends sooner is fine. One that lacks the first
+    year, or a listed period before its own last one, is a gap.
+    """
+    listed = sorted(int(year) for year in manifest.get("years") or ())
+    if not listed:
         raise ProviderError(
-            f"the scenarios do not reach every year of gcam.years in {region.path}: {listed}. "
-            "Use scenarios that run to the last of those years, or end gcam.years at the "
-            "scenarios' last period. Nothing after the activity step was run."
+            f"the activity lists no model years: check gcam.years in {region.path}"
+        )
+    gaps = []
+    for label, years in sorted(scenario_years(manifest).items()):
+        if not years:
+            gaps.append(f"{label} has none of the listed years")
+            continue
+        missing = [y for y in listed if y not in years and (y == listed[0] or y < years[-1])]
+        if missing:
+            gaps.append(f"{label} lacks {missing} (its last period is {years[-1]})")
+    if gaps:
+        named = ", ".join(gaps)
+        raise ProviderError(
+            f"some scenarios have gaps in their model years: {named}. Each scenario must hold "
+            f"{listed[0]} and every period of gcam.years in {region.path} up to its own last "
+            "one. Nothing after the activity step was run."
         )
 
 
@@ -272,9 +296,14 @@ def activity(region: Region, options: RunOptions) -> None:
     }
     options.run_dir.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(existing, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    years = scenario_years(manifest)
     for scenario in manifest["scenarios"]:
         state = "cached" if scenario["cached"] else "read"
-        print(f"{scenario['label']}: {scenario['rows']} activity rows ({state})")
+        own = years[str(scenario["label"])]
+        print(
+            f"{scenario['label']}: {scenario['rows']} activity rows ({state}), "
+            f"{len(own)} model years from {own[0]} to {own[-1]}"
+        )
 
 
 # aphiam-R1 (record-package-command-and-plugin-pins)
@@ -296,7 +325,7 @@ def _emissions_inputs(region: Region, options: RunOptions) -> dict[str, Any]:
         "scenarios": {
             str(s["label"]): s.get("source_sha256") for s in manifest.get("scenarios", [])
         },
-        "years": manifest.get("years"),
+        "years": scenario_years(manifest),
         "gcam_region": manifest.get("gcam_region"),
         "package_commit": region.provider("emissions").commit,
         "command": list(region.provider("emissions").command),
@@ -323,11 +352,13 @@ def _gcam_mass_args(region: Region, options: RunOptions) -> tuple[str, ...]:
             f"the activity has no GCAM emissions for {missing}: run the activity step again "
             "with --emissions-mass gcam"
         )
-    gaps = {
-        s["label"]: s["emissions_years_missing"]
-        for s in scenarios
-        if s.get("emissions_years_missing") or not s.get("emissions_rows")
-    }
+    # Only a scenario's own model years need GCAM's emissions (aphiam-R5).
+    years = scenario_years(manifest)
+    gaps = {}
+    for s in scenarios:
+        missing = sorted(set(s.get("emissions_years_missing") or ()) & set(years[str(s["label"])]))
+        if missing or not s.get("emissions_rows"):
+            gaps[s["label"]] = missing
     if gaps:
         raise ProviderError(
             f"GCAM reports no non-CO2 emissions for some model years {gaps}; a run on GCAM's "
@@ -386,11 +417,7 @@ def emissions(region: Region, options: RunOptions) -> None:
         provider,
         output_dir=output_dir,
         workspace=(options.emissions_workspace or default_workspace(region, provider)).resolve(),
-        # {years} is the activity's years, which are the region config's gcam.years.
-        values={
-            "activity_dir": str(options.run_dir / "activity"),
-            "years": [str(int(year)) for year in inputs["years"] or ()],
-        },
+        values={"activity_dir": str(options.run_dir / "activity")},
         allow_unpinned=options.allow_unpinned,
         withhold=withheld_credentials(region, provider),
         extra_args=extra,

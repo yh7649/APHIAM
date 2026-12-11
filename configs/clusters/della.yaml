@@ -17,8 +17,8 @@ resources:
   # On a Mac an APHIAM InMAP job took about 0.75 s per iteration on about 9 cores. A
   # comparable global InMAP v1.9.6 run took about 8 h for 5000 iterations on 1 CPU, on the
   # smaller v1.0.0 grid (172,789 cells against APHIAM's 273,739). 8 cores is close to the
-  # Mac's count, and Korea's 34 tasks (2 scenarios x 17 years to 2100) x 8 cores = 272
-  # cores stays under the short QOS's 300 cores per user.
+  # Mac's count, and Korea's largest array, 34 tasks (2 scenarios x 17 years to 2100) x 8
+  # cores = 272 cores, stays under the short QOS's 300 cores per user.
   cpus_per_task: 8
   # The Mac's peak was 6.8 GB. 32 GB leaves about 4.7 times that, and is within 8 cores'
   # share of an AMD node (1500 GB for 192 cores). Check the real peak with

@@ -568,7 +568,7 @@
     const est = data.estimate;
     return `
       <h1>Run</h1>
-      <p class="lead">Each step is one <code>aphiam run</code> command on ${esc(data.region.label)}; outputs go to <code>${esc(data.run_dir)}</code>. ${esc(data.scenario_count)} scenario(s) × ${esc(data.year_count)} years, reference <code>${esc(data.reference || "")}</code>.</p>
+      <p class="lead">Each step is one <code>aphiam run</code> command on ${esc(data.region.label)}; outputs go to <code>${esc(data.run_dir)}</code>. ${esc(data.scenario_count)} scenario(s) × up to ${esc(data.year_count)} years (each scenario runs to its own last period), reference <code>${esc(data.reference || "")}</code>.</p>
       <div class="card">
         <h2>Options</h2>
         <div class="grid-2">

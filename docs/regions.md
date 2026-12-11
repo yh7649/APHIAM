@@ -97,7 +97,7 @@ region: korea
 name: South Korea
 gcam:
   region: South Korea          # the region's name inside GCAM output
-  years: [2021, 2025, 2030, ..., 2100]   # every scenario must reach each one, or the run stops
+  years: [2021, 2025, 2030, ..., 2100]   # each scenario runs from 2021 to its own last one
 activity:
   power_sector: gcam           # macro: in development
 emissions:
@@ -164,9 +164,8 @@ environment), so the region config holds no machine paths.
    release still to be tagged). `aphiam install` stops at such a package and skips such a
    plug-in.
 2. **Expose a command** that takes `{output_dir}` (and, per role, inputs such as
-   `{activity_dir}` or `{evaluation_year}`). The emissions command can also take `{years}`,
-   the activity's years (`gcam.years`), which must stand alone in the command and becomes
-   one argument per year. APHIAM runs it with `home_env` set to the
+   `{activity_dir}` or `{evaluation_year}`). The emissions command builds every year of each
+   scenario's activity. APHIAM runs it with `home_env` set to the
    package's own workspace, `.cache/providers/<region>/<role>/`, where it keeps its
    downloads. Credentials it needs are read from APHIAM's `.env` and passed through. List
    them under `credentials:` (the variable's name, what it is for, where to get one) so

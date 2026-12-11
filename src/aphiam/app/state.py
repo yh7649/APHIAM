@@ -551,6 +551,8 @@ def run_screen(
     workers: int = 1,
 ) -> dict[str, Any]:
     chosen = scenarios(region, scenarios_dir, selection)
+    # gcam.years is the most a scenario can run to. Each scenario runs to its own last period
+    # (aphiam-R5), which only the activity step finds, so this count is an upper bound.
     years = len(chosen["years"])
     count = len(chosen["selected"]) * years
     settings = region.settings

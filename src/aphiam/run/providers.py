@@ -347,19 +347,9 @@ def require_pin(provider: Provider, producer: dict[str, Any], allow_unpinned: bo
 # --------------------------------------------------------------------------- run
 
 
-def resolve_command(provider: Provider, values: dict[str, str | list[str]]) -> list[str]:
-    """The package's command with its placeholders filled in.
-
-    A part that is only a placeholder for a list, such as ``"{years}"``, becomes one argument
-    per item. Every other part is filled in with ``str.format``.
-    """
-    command: list[str] = []
-    for part in provider.command:
-        value = values.get(part[1:-1]) if part.startswith("{") and part.endswith("}") else None
-        if isinstance(value, list):
-            command.extend(value)
-        else:
-            command.append(part.format(**values))
+def resolve_command(provider: Provider, values: dict[str, str]) -> list[str]:
+    """The package's command with its placeholders filled in with ``str.format``."""
+    command = [part.format(**values) for part in provider.command]
     beside_python = Path(sys.executable).parent / command[0]
     if beside_python.exists():
         command[0] = str(beside_python)
@@ -378,7 +368,7 @@ def run(
     *,
     output_dir: Path,
     workspace: Path,
-    values: dict[str, str | list[str]] | None = None,
+    values: dict[str, str] | None = None,
     allow_unpinned: bool = False,
     withhold: set[str] | frozenset[str] = frozenset(),
     extra_args: tuple[str, ...] = (),

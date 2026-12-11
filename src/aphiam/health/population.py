@@ -51,8 +51,8 @@ SERIES = ["admin_id", "age_band"]
 def gcam_curve(totals: Mapping[int, float]) -> PchipInterpolator:
     """ln of GCAM's national population, a monotone cubic through its model years.
 
-    ``totals`` holds only the years the run lists (``gcam.years``), so the curve, and the
-    join past the baseline's last year, change when that list drops a period.
+    ``totals`` holds only the scenario's model years (``gcam.years`` up to its last period), so
+    the curve, and the join past the baseline's last year, change when that list drops a period.
     """
     points = sorted((int(year), float(value)) for year, value in totals.items())
     if len(points) < 2 or any(value <= 0 for _, value in points):

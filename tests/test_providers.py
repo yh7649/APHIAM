@@ -47,9 +47,11 @@ def test_packaged_korea_config_pins_all_three_data_packages() -> None:
     assert plugins[0].source.endswith(plugins[0].commit)
     command = region.provider("emissions").command
     assert command[command.index("--power-factors") + 1] == "capss_only"
-    assert command[-2:] == ("--years", "{years}")
+    # aphiam-R5: the package builds each scenario's own years, so the command names none.
+    assert "--years" not in command
     assert region.settings["gcam"]["region"] == "South Korea"
-    # aphiam-R5 (korea-years-2021-on-five-year-steps): 2015 is left out.
+    # aphiam-R5 (korea-years-2021-on-five-year-steps): 2015 is left out, and 2100 is the
+    # latest a scenario can run to.
     assert region.settings["gcam"]["years"] == [2021, *range(2025, 2101, 5)]
     assert region.settings["run"]["reference_scenario"] == "ref"
     assert region.settings["health"]["population"] == "gcam"

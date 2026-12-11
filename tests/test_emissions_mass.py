@@ -32,14 +32,16 @@ def _region(tmp_path: Path, *, gcam_mass_args: tuple[str, ...] = (), mass: str |
 def _activity(
     run_dir: Path, *, with_emissions: bool, rows: int = 5, years_missing: tuple[int, ...] = ()
 ) -> None:
+    """One scenario, ref, that runs to 2050 of the listed 2021, 2050 and 2100."""
     folder = run_dir / "activity"
     folder.mkdir(parents=True)
-    scenario = {"label": "ref", "table": "ref.csv"}
+    scenario = {"label": "ref", "table": "ref.csv", "years_missing": [2100]}
     if with_emissions:
         scenario["emissions_table"] = "ref.emissions.csv"
         scenario["emissions_rows"] = rows
-        scenario["emissions_years_missing"] = list(years_missing)
-    (folder / "manifest.json").write_text(json.dumps({"scenarios": [scenario]}), "utf-8")
+        scenario["emissions_years_missing"] = [*years_missing, 2100]
+    manifest = {"years": [2021, 2050, 2100], "scenarios": [scenario]}
+    (folder / "manifest.json").write_text(json.dumps(manifest), "utf-8")
 
 
 def test_the_package_supplies_the_masses_unless_asked_otherwise(tmp_path: Path) -> None:
@@ -68,7 +70,8 @@ def test_gcam_masses_need_a_package_that_takes_them_and_the_emission_tables(
     assert run._gcam_mass_args(region, ready) == ("--mass-source", "gcam")
     # A package run asks nothing extra of the package.
     assert run._gcam_mass_args(region, run.RunOptions(run_dir=other)) == ()
-    # Empty tables, or years GCAM reports nothing for, would place nothing: refused.
+    # A year past the scenario's last period needs no emissions (aphiam-R5). Empty tables,
+    # or model years GCAM reports nothing for, would place nothing: refused.
     for name, kwargs in (("empty", {"rows": 0}), ("gappy", {"years_missing": (2050,)})):
         folder = tmp_path / name
         _activity(folder, with_emissions=True, **kwargs)
@@ -223,18 +226,21 @@ def test_kept_emissions_are_rebuilt_when_the_command_or_a_plugin_pin_changes(
     ]
 
 
-def test_the_emissions_command_gets_the_activity_years(tmp_path: Path, monkeypatch) -> None:
-    """{years} becomes one argument per year of gcam.years, which the activity holds."""
+def test_each_scenario_runs_to_its_own_last_period(tmp_path: Path, monkeypatch) -> None:
+    """aphiam-R5: the emissions package builds each scenario's own years, so no --years."""
     from dataclasses import replace
 
     from aphiam.run.providers import resolve_command
 
-    provider = _region(tmp_path).provider("emissions")
-    provider = replace(provider, command=(*provider.command, "--years", "{years}"))
-    region = Region("r", "Region", tmp_path / "r.yaml", {"emissions": provider}, {})
     folder = tmp_path / "activity"
     folder.mkdir()
-    (folder / "manifest.json").write_text(json.dumps({"years": [2021, 2030]}), "utf-8")
+    scenarios = [
+        {"label": "ref", "years_missing": []},
+        {"label": "nz", "years_missing": [2075, 2100]},
+    ]
+    manifest = {"years": [2021, 2050, 2075, 2100], "scenarios": scenarios}
+    (folder / "manifest.json").write_text(json.dumps(manifest), "utf-8")
+    assert run.scenario_years(manifest) == {"ref": [2021, 2050, 2075, 2100], "nz": [2021, 2050]}
     seen = {}
 
     def stop(provider, **kwargs):
@@ -242,25 +248,38 @@ def test_the_emissions_command_gets_the_activity_years(tmp_path: Path, monkeypat
         raise RuntimeError("stop before running the package")
 
     monkeypatch.setattr(run, "run", stop)
+    region = _region(tmp_path)
     with pytest.raises(RuntimeError, match="stop before"):
         run.emissions(region, run.RunOptions(run_dir=tmp_path))
-    command = resolve_command(provider, {**seen, "output_dir": "out"})
-    assert command[-3:] == ["--years", "2021", "2030"]
+    command = resolve_command(region.provider("emissions"), {**seen, "output_dir": "out"})
+    assert "--years" not in command
     assert command[command.index("--activity") + 1] == str(folder)
+    # A placeholder APHIAM does not fill stops the command from being built.
+    provider = replace(region.provider("emissions"), command=("pkg", "{years}"))
+    with pytest.raises(KeyError):
+        resolve_command(provider, {**seen, "output_dir": "out"})
 
 
-def test_a_scenario_short_of_the_listed_years_stops_before_the_emissions(
-    tmp_path: Path, monkeypatch
+@pytest.mark.parametrize(
+    ("missing", "named"),
+    [
+        ([2050], r"nz lacks \[2050\] \(its last period is 2100\)"),
+        ([2021], r"nz lacks \[2021\] \(its last period is 2100\)"),
+        ([2021, 2050, 2100], "nz has none of the listed years"),
+    ],
+)
+def test_a_gap_in_a_scenarios_years_stops_before_the_emissions(
+    tmp_path: Path, monkeypatch, missing: list[int], named: str
 ) -> None:
-    """aphiam-R5: gcam.years runs to 2100, and a scenario that ends sooner stops the run."""
+    """aphiam-R5: a scenario lacking 2021, or a period before its last one, stops the run."""
     folder = tmp_path / "activity"
     folder.mkdir()
     scenarios = [
         {"label": "ref", "years_missing": []},
-        {"label": "nz", "years_missing": [2095, 2100]},
+        {"label": "nz", "years_missing": missing},
     ]
-    manifest = {"years": [2021, 2090, 2095, 2100], "scenarios": scenarios}
+    manifest = {"years": [2021, 2050, 2100], "scenarios": scenarios}
     (folder / "manifest.json").write_text(json.dumps(manifest), "utf-8")
     monkeypatch.setattr(run, "run", lambda *args, **kwargs: pytest.fail("the package ran"))
-    with pytest.raises(ProviderError, match=r"nz lacks \[2095, 2100\]"):
+    with pytest.raises(ProviderError, match=named):
         run.emissions(_region(tmp_path), run.RunOptions(run_dir=tmp_path))
