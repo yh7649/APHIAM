@@ -7,7 +7,7 @@ name: South Korea
 gcam:
   # The region's name inside GCAM output, and the years read from every scenario.
   region: South Korea
-  years: [2021, 2025, 2030, 2035, 2040, 2045, 2050]   # aphiam-R5 (korea-years-2021-2050)
+  years: [2021, 2025, 2030, 2035, 2040, 2045, 2050]   # aphiam-R5 (korea-years-2021-on-five-year-steps)
 
 activity:
   # gcam: GCAM's own power sector. macro: a MACRO run instead (in development).

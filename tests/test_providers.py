@@ -47,7 +47,7 @@ def test_packaged_korea_config_pins_all_three_data_packages() -> None:
     assert command[command.index("--power-factors") + 1] == "capss_only"
     assert command[-2:] == ("--years", "{years}")
     assert region.settings["gcam"]["region"] == "South Korea"
-    # aphiam-R5 (korea-years-2021-2050): 2015 is left out.
+    # aphiam-R5 (korea-years-2021-on-five-year-steps): 2015 is left out.
     assert region.settings["gcam"]["years"] == [2021, 2025, 2030, 2035, 2040, 2045, 2050]
     assert region.settings["run"]["reference_scenario"] == "ref"
     assert region.settings["health"]["population"] == "gcam"
