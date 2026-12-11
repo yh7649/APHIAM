@@ -595,8 +595,8 @@ def run_screen(
         "features": development.listed("run"),
         "cluster_note": (
             "The app never drives a cluster. Planned: APHIAM on the cluster submits the "
-            "jobs, or APHIAM writes a ready-to-submit folder; both wait until the lab has "
-            "said how InMAP runs on Della."
+            "jobs, or APHIAM writes a ready-to-submit folder. The cluster modes are in "
+            "development."
         ),
     }
 

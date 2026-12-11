@@ -113,7 +113,6 @@ explains how to update and release APHIAM. The modeling choices are in
      the results.
    - The time estimate before the InMAP step exists. The cluster modes are listed in
      `run/development.py` (`--cluster submit|folder`).
-   - First ask the lab how InMAP runs on Della today.
 2. **Keys.** The Korea packages' own READMEs should say the keys are listed in the region
    config.
 3. **InMAP versions.**

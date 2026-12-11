@@ -103,7 +103,7 @@ for the release after v1.
      - APHIAM installed on the cluster submits the jobs
      - APHIAM writes a ready-to-submit folder
 
-     Both stay in development until the lab has been asked how InMAP runs on Della.
+     Both are in development.
 4. **Results.** For a finished run in `results/runs/aphiam/<region>/`:
    - deaths and avoided deaths (reference minus scenario) by every admin level the package
      declares, and for the region

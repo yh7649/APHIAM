@@ -164,8 +164,8 @@ checks only `compare.year`, against `compare.max_unlocated_share`
 The app is not ready in v1, so run APHIAM with the `aphiam` commands above. The code stays
 in `src/aphiam/app/` as a preview, and [`app.md`](app.md) says what it is meant to become.
 
-`aphiam app` starts a local web app (`pip install "aphiam[app]"`) on 127.0.0.1 with a
-token in its URL, like Jupyter, and opens it in the browser. It is a front end to the
+`aphiam app` starts a local web app (`.venv/bin/pip install -e ".[app]"`) on 127.0.0.1
+with a token in its URL, like Jupyter, and opens it in the browser. It is a front end to the
 command line and nothing more. Every button runs an `aphiam` command and writes it to a
 command log with its output, and the command box takes typed `aphiam` commands.
 

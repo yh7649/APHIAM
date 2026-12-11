@@ -35,8 +35,8 @@ paragraph with its bibliography. `run_record.json` records every input's version
 APHIAM keeps every command in a history with its output (`aphiam history`).
 
 **The app is a preview, not ready in v1.** v1 ships the command line above. `aphiam app`
-(with `pip install "aphiam[app]"`) opens a local web app over the same commands. It is not
-finished, so run APHIAM with `aphiam` from the terminal. `aphiam app --demo` opens a
+(with `.venv/bin/pip install -e ".[app]"`) opens a local web app over the same commands. It
+is not finished, so run APHIAM with `aphiam` from the terminal. `aphiam app --demo` opens a
 synthetic example if you want to look at it. [`docs/app.md`](docs/app.md) describes what the
 app is meant to become.
 

@@ -11,8 +11,9 @@ the random token it printed at start, because it runs commands. It sends nothing
 machine. The page (``templates/index.html``, ``static/``) is one single-page interface with no
 build step and no CDN, so a desktop window can host it later.
 
-The app needs ``pip install "aphiam[app]"`` (Starlette, uvicorn, Jinja2). It is a preview, not
-ready in v1, which ships the command line only (``docs/app.md``). ``serve`` says so at start.
+The app needs ``.venv/bin/pip install -e ".[app]"`` (Starlette, uvicorn, Jinja2). It is a
+preview, not ready in v1, which ships the command line only (``docs/app.md``). ``serve`` says
+so at start.
 """
 
 from __future__ import annotations
@@ -30,8 +31,8 @@ PREVIEW_NOTICE = (
     "(`aphiam --help`)."
 )
 INSTALL_HINT = (
-    'The app needs its optional dependencies: run `pip install "aphiam[app]"` '
-    '(or `.venv/bin/pip install -e ".[app]"` in a checkout) and start it again.'
+    'The app needs its optional dependencies: run `.venv/bin/pip install -e ".[app]"` '
+    "in the APHIAM folder and start it again."
 )
 
 
