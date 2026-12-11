@@ -80,8 +80,8 @@
       const summary = done.outcome === "ok" ? "finished" :
         done.outcome === "cancelled" ? "cancelled" :
         done.outcome === "in_development" ? "in development" : "failed";
-      logLine("— " + summary + (done.message && done.outcome !== "ok" ? ": " + done.message : "") + " —",
-        done.outcome === "ok" ? "meta" : "bad");
+      logLine("(" + summary + (done.message && done.outcome !== "ok" ? ": " + done.message : "") + ")",
+        done.outcome === "failed" ? "bad" : "meta");
       source.close();
       state.following = null;
       setConsoleStatus("");
@@ -183,24 +183,6 @@
     });
   }
 
-  // ------------------------------------------------------------------ theme
-  const themeButton = $("#theme-toggle");
-  function applyTheme(theme) {
-    if (theme) document.documentElement.setAttribute("data-theme", theme);
-    else document.documentElement.removeAttribute("data-theme");
-    const dark = theme === "dark" || (!theme && window.matchMedia("(prefers-color-scheme: dark)").matches);
-    themeButton.textContent = dark ? "Light theme" : "Dark theme";
-    themeButton.setAttribute("aria-pressed", String(dark));
-  }
-  themeButton.addEventListener("click", () => {
-    const current = document.documentElement.getAttribute("data-theme");
-    const dark = current === "dark" || (!current && window.matchMedia("(prefers-color-scheme: dark)").matches);
-    const next = dark ? "light" : "dark";
-    try { localStorage.setItem("aphiam-theme", next); } catch (e) { /* private window */ }
-    applyTheme(next);
-  });
-  try { applyTheme(localStorage.getItem("aphiam-theme") || ""); } catch (e) { applyTheme(""); }
-
   // ------------------------------------------------------------------ region picker, banner
   function renderRegionPicker() {
     const select = $("#region-select");
@@ -276,13 +258,28 @@
   const screens = {};
   const titles = { setup: "Setup", scenarios: "Scenarios", run: "Run", results: "Results", analysis: "Analysis", history: "History", settings: "Settings", build: "Build a region" };
 
+  // What each screen is for, in plain words, under its name in the sidebar.
+  const purposes = {
+    setup: "Check what this region needs before a run",
+    scenarios: "Choose the GCAM scenarios to run and the reference",
+    run: "Set the options, then run the steps",
+    results: "Read what each step wrote",
+    analysis: "Analyses of a finished run, in development",
+    history: "Every command run, from the app or the terminal",
+    settings: "Keys, the InMAP version, and where outputs go",
+    build: "Check a data package before a region pins it",
+  };
+  function head(name, lead) {
+    return `<div class="head"><h1>${esc(purposes[name])}</h1>${lead ? `<p class="lead">${lead}</p>` : ""}</div>`;
+  }
+  // State is a square and a word (app.css, .status), never a coloured pill.
   function statusPill(text, cls) { return `<span class="status ${esc(cls || text)}">${esc(text)}</span>`; }
   function cmdLine(argv) { return `<span class="cmd">aphiam ${esc(argv.join(" "))}</span>`; }
   function regionArg(data) { return data.region_argument ? ["--region", data.region_argument] : []; }
   function syntheticNote(data) {
     /* The banner at the top already says so on every screen. This marks the data itself. */
     return (data.synthetic || (data.region && data.region.synthetic)) ?
-      `<div class="callout warn"><strong>Synthetic data.</strong> These numbers were made up to try the app. They are not results.</div>` : "";
+      `<div class="callout"><strong>Synthetic data.</strong> These numbers were made up to try the app. They are not results.</div>` : "";
   }
 
   // ---- Setup
@@ -292,63 +289,71 @@
     const pkgRows = data.packages.map((p) => {
       const cls = !p.installed ? "missing" : p.matches_pin ? "ok" : "unpinned";
       const text = !p.installed ? "not installed" : p.matches_pin ? "installed at its pin" : "installed at another commit";
-      return `<tr><td>${esc(p.role)}</td><td><code>${esc(p.package)}</code> ${p.version ? esc(p.version) : ""}</td>
-        <td>${statusPill(text, cls)}${p.missing_credentials.length ? " " + statusPill("missing " + p.missing_credentials.join(", "), "warn") : ""}</td>
-        <td><button class="btn small" data-argv='${esc(JSON.stringify(["install", "--role", p.role, ...r]))}'>${p.installed ? "Reinstall" : "Install"}</button></td></tr>`;
+      return `<tr><td>${esc(p.role)}</td><td><code>${esc(p.package)}</code> ${p.version ? `<span class="mono">${esc(p.version)}</span>` : ""}</td>
+        <td>${statusPill(text, cls)}${p.missing_credentials.length ? "<br>" + statusPill("missing " + p.missing_credentials.join(", "), "warn") : ""}</td>
+        <td style="text-align:right"><button class="btn small" data-argv='${esc(JSON.stringify(["install", "--role", p.role, ...r]))}'>${p.installed ? "Reinstall" : "Install"}</button></td></tr>`;
     }).join("");
     const inmap = data.inmap;
     const keyRows = data.keys.length ? data.keys.map((k) =>
-      `<tr><td><code>${esc(k.env)}</code></td><td>${esc(k.description)} ${k.url ? `<a href="${esc(k.url)}" target="_blank" rel="noopener">get one</a>` : ""}</td><td>${k.set ? statusPill("set", "ok") : statusPill("missing", "missing")}</td><td>${k.set ? "" : `<a href="#settings">enter it in Settings</a>`}</td></tr>`
-    ).join("") : `<tr><td colspan="4" class="muted">This region's packages name no credentials.</td></tr>`;
-    const chain = data.chain.map((piece) => `
-      <div class="piece" aria-label="${esc(piece.title)}">
-        <div class="title">${esc(piece.title)} ${statusPill(piece.status, piece.status)}</div>
-        <div class="kind">${esc(piece.kind)}</div>
-        <div class="current">${esc(piece.current)}${piece.version ? ` <span class="muted">${esc(piece.version)}</span>` : ""}${piece.commit ? ` <span class="muted mono small">${esc(piece.commit)}</span>` : ""}</div>
-        ${piece.schema ? `<div class="muted small mono">${esc(piece.schema)}</div>` : ""}
-        ${piece.method ? `<div class="small">${esc(piece.method)}</div>` : ""}
-        ${piece.detail ? `<div class="muted small">${esc(piece.detail)}</div>` : ""}
-        ${piece.alternatives.length ? `<ul class="alts">${piece.alternatives.map((a) =>
-          `<li class="${a.available ? "" : "dim"} ${a.selected ? "on" : ""}" title="${esc(a.why || "")}"><span class="dot" aria-hidden="true"></span><span>${esc(a.name)}${a.available ? "" : " (in development)"}</span></li>`).join("")}</ul>` : ""}
+      `<tr><td><code>${esc(k.env)}</code></td><td>${esc(k.description)} ${k.url ? `<a href="${esc(k.url)}" target="_blank" rel="noopener">get one</a>` : ""}</td><td>${k.set ? statusPill("set", "ok") : statusPill("missing", "missing") + `<div class="small"><a href="#settings">Enter it in Settings</a></div>`}</td></tr>`
+    ).join("") : `<tr><td colspan="3" class="muted">This region's packages name no credentials.</td></tr>`;
+    const needsUser = (status) => !["ok", "optional"].includes(status);
+    // The chain at a glance: one box per step, red where the user has to act.
+    const flow = data.chain.map((piece) => `
+      <div class="box ${needsUser(piece.status) ? "attention" : ""}">
+        <span class="t">${esc(piece.title)}</span>
+        <span class="v">${esc(piece.kind.split(" (")[0])}</span>
+        ${statusPill(piece.status, piece.status)}
       </div>`).join("");
+    const chain = data.chain.map((piece) => `
+      <tr>
+        <td>${esc(piece.title)}<span class="kind">${esc(piece.kind)}</span></td>
+        <td>${esc(piece.current)}${piece.version ? ` <span class="mono">${esc(piece.version)}</span>` : ""}${piece.commit ? `<div class="mono muted">${esc(piece.commit)}</div>` : ""}${piece.schema ? `<div class="mono muted">${esc(piece.schema)}</div>` : ""}</td>
+        <td>${piece.method ? `<div>${esc(piece.method)}</div>` : ""}${piece.detail ? `<div class="muted">${esc(piece.detail)}</div>` : ""}</td>
+        <td>${piece.alternatives.length ? `<ul class="alts">${piece.alternatives.map((a) =>
+          `<li class="${a.available ? "" : "dim"} ${a.selected ? "on" : ""}" title="${esc(a.why || "")}"><span class="dot" aria-hidden="true"></span><span>${esc(a.name)}${a.available ? "" : " (in development)"}</span></li>`).join("")}</ul>` : `<span class="muted">none</span>`}</td>
+      </tr>`).join("");
+    const anyMissing = data.packages.some((p) => !p.installed);
     return `
-      <h1>Setup</h1>
-      <p class="lead">The data packages for ${esc(data.region.label)} at their pins and the keys they need, as <code>aphiam check</code> reports them, and InMAP.</p>
-      <div class="card">
-        <h2>Data packages</h2>
-        <table><thead><tr><th>Role</th><th>Package</th><th>Status</th><th></th></tr></thead><tbody>${pkgRows}</tbody></table>
-        <div class="row">
-          <button class="btn" data-argv='${esc(JSON.stringify(["check", ...r]))}'>Run aphiam check</button>
-          <button class="btn" data-argv='${esc(JSON.stringify(["install", ...r]))}'>Install all</button>
+      ${head("setup", `The data packages for ${esc(data.region.label)} at their pins and the keys they need, as <code>aphiam check</code> reports them, and InMAP.`)}
+      <div class="band r2">
+        <div class="card">
+          <h2>Data packages</h2>
+          <table><thead><tr><th>Role</th><th>Package</th><th>Status</th><th></th></tr></thead><tbody>${pkgRows}</tbody></table>
+          <div class="row">
+            <button class="btn ${anyMissing ? "primary" : ""}" data-argv='${esc(JSON.stringify(["install", ...r]))}'>Install all</button>
+            <button class="btn" data-argv='${esc(JSON.stringify(["check", ...r]))}'>Run aphiam check</button>
+          </div>
           ${cmdLine(["install", ...r])}
+        </div>
+        <div class="card">
+          <h2>Keys</h2>
+          <table><thead><tr><th>Key</th><th>For</th><th>Status</th></tr></thead><tbody>${keyRows}</tbody></table>
+          <p class="muted small" style="margin-top:10px">Keys live in <code>.env</code> and are never shown back.</p>
         </div>
       </div>
       <div class="card">
         <h2>InMAP</h2>
         <dl class="kv">
-          <dt>In use</dt><dd>${esc(inmap.label)} ${esc(inmap.version || "")}, model data ${esc(inmap.model_data_version || "")} ${inmap.release_url ? `<a href="${esc(inmap.release_url)}" target="_blank" rel="noopener">release</a>` : ""}</dd>
-          <dt>Status</dt><dd>${inmap.installed ? statusPill("installed", "ok") + " " + esc(inmap.executable || "") : statusPill("not installed", "missing")}</dd>
-          <dt>Size</dt><dd>${inmap.disk_gb ? `downloads about ${esc(inmap.disk_gb.download)} GB, takes about ${esc(inmap.disk_gb.total)} GB of disk, ${esc(inmap.download_minutes)} minutes` : "unknown"}</dd>
-          ${inmap.newer_available ? `<dt>Newer</dt><dd class="warn">${statusPill("newer release exists: " + esc(inmap.latest_check.latest.tag), "warn")} (see Settings)</dd>` : ""}
+          <dt>In use</dt><dd>${esc(inmap.label)} <span class="mono">${esc(inmap.version || "")}</span>, model data <span class="mono">${esc(inmap.model_data_version || "")}</span> ${inmap.release_url ? `<a href="${esc(inmap.release_url)}" target="_blank" rel="noopener">release</a>` : ""}</dd>
+          <dt>Status</dt><dd>${inmap.installed ? statusPill("installed", "ok") + ` <span class="mono small">${esc(inmap.executable || "")}</span>` : statusPill("not installed", "missing")}</dd>
+          <dt>Size</dt><dd>${inmap.disk_gb ? `downloads about <span class="mono">${esc(inmap.disk_gb.download)} GB</span>, takes about <span class="mono">${esc(inmap.disk_gb.total)} GB</span> of disk, <span class="mono">${esc(inmap.download_minutes)}</span> minutes` : "unknown"}</dd>
+          ${inmap.newer_available ? `<dt>Newer</dt><dd>${statusPill("newer release exists: " + inmap.latest_check.latest.tag, "warn")} (see Settings)</dd>` : ""}
         </dl>
         <div class="row">
-          <button class="btn primary" id="inmap-install" ${inmap.installed ? "" : ""}>${inmap.installed ? "Reinstall InMAP" : "Install InMAP"}</button>
+          <button class="btn ${inmap.installed ? "" : "primary"}" id="inmap-install">${inmap.installed ? "Reinstall InMAP" : "Install InMAP"}</button>
           ${cmdLine(["inmap", "--yes", ...r])}
         </div>
-        <ul class="alts" style="margin-top:.6rem">
-          <li class="on"><span class="dot"></span>Default: the latest public Global InMAP pinned in <code>configs/inmap/${esc(inmap.name)}.yaml</code></li>
-          ${data.features.map((f) => `<li class="dim" title="${esc(f.description)}"><span class="dot"></span>${esc(f.name === "inmap_fork" ? "Use a fork (link)" : f.name === "inmap_data" ? "Other InMAP data files" : f.name)} (in development)</li>`).join("")}
+        <ul class="alts" style="margin-top:14px">
+          <li class="on"><span class="dot" aria-hidden="true"></span>Default: the latest public Global InMAP pinned in <code>configs/inmap/${esc(inmap.name)}.yaml</code></li>
+          ${data.features.map((f) => `<li class="dim" title="${esc(f.description)}"><span class="dot" aria-hidden="true"></span>${esc(f.name === "inmap_fork" ? "Use a fork (link)" : f.name === "inmap_data" ? "Other InMAP data files" : f.name)} (in development)</li>`).join("")}
         </ul>
       </div>
       <div class="card">
-        <h2>Keys</h2>
-        <table><thead><tr><th>Key</th><th>For</th><th>Status</th><th></th></tr></thead><tbody>${keyRows}</tbody></table>
-        <p class="muted small">Keys live in <code>.env</code> and are never shown back.</p>
-      </div>
-      <div class="card">
         <h2>The steps of this run</h2>
-        <p class="muted small">GCAM output → emissions → InMAP → correction → health → comparison with monitors → report. Data packages are per region, and methods work in any region. Grayed alternatives are in development.</p>
-        <div class="chain">${chain}</div>
+        <p class="muted small">Data packages are per region, and methods work in any region. Grey alternatives are in development.</p>
+        <div class="flow">${flow}</div>
+        <table class="chain"><thead><tr><th>Step</th><th>In use</th><th>What it does</th><th>Alternatives</th></tr></thead><tbody>${chain}</tbody></table>
       </div>`;
   };
   function wireSetup(data) {
@@ -368,54 +373,58 @@
     data.scenarios.forEach((s) => { holds[s.entry] = (holds[s.entry] || []).concat(s.label); });
     const keptAs = (name) => {
       const e = entries[name] || {};
-      return e.link ? `<span class="muted small">read in place from</span> <span class="mono small">${esc(e.target)}</span>` : `<span class="status gray">APHIAM's copy</span>`;
+      return e.link ? `read in place from <span class="mono small">${esc(e.target)}</span>` : `APHIAM's own copy`;
     };
     const removeButton = (name) => `<button class="btn small" data-remove-entry="${esc(name)}">${(entries[name] || {}).link ? "Remove" : "Clear copy"}</button>`;
     const rows = data.scenarios.map((s) => `
       <tr>
         <td><input type="checkbox" class="sel" value="${esc(s.label)}" ${data.selected.includes(s.label) ? "checked" : ""} aria-label="run ${esc(s.label)}"></td>
         <td><input type="radio" name="reference" class="ref" value="${esc(s.label)}" ${data.reference === s.label ? "checked" : ""} aria-label="${esc(s.label)} is the reference"></td>
-        <td><strong>${esc(s.label)}</strong>${s.scenario_name ? ` <span class="muted small">(${esc(s.scenario_name)})</span>` : ""}${s.note ? `<div class="muted small">${esc(s.note)}</div>` : ""}</td>
-        <td>${esc(s.kind)}</td><td>${keptAs(s.entry)}</td><td>${removeButton(s.entry)}</td>
+        <td><strong class="mono">${esc(s.label)}</strong>${s.scenario_name ? ` <span class="muted small">(${esc(s.scenario_name)})</span>` : ""}${s.note ? `<div class="muted small">${esc(s.note)}</div>` : ""}</td>
+        <td class="mono">${esc(s.kind)}</td><td>${keptAs(s.entry)}</td><td style="text-align:right">${removeButton(s.entry)}</td>
       </tr>`).join("");
     const problems = (data.entries || []).filter((e) => e.problem).map((e) =>
       `<li><code>${esc(e.name)}</code>: ${esc(e.problem)} ${removeButton(e.name)}</li>`).join("");
+    const hasScenarios = data.scenarios.length > 0;
     return `
-      <h1>Scenarios</h1>
-      <p class="lead">The GCAM scenarios APHIAM will run. Tick the ones to run and choose the reference every other one is compared with.</p>
-      <div class="card">
-        <h2>Add a scenario</h2>
-        <div class="row">
-          <button class="btn primary" id="choose-file">Choose a GCAM file…</button>
-          <button class="btn primary" id="choose-folder">Choose a BaseX database folder…</button>
-        </div>
-        <p class="muted small">Opens Finder. APHIAM reads what you choose where it is. Nothing is copied.</p>
-        <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="Drop GCAM files or database folders here">
-          <strong>Or drop GCAM files or BaseX database folders here.</strong><br>
-          <span class="muted small">APHIAM keeps its own copy, which you can clear later. Your original stays where it is.</span>
-        </div>
-        <div id="drop-status" class="muted small" aria-live="polite"></div>
-        <details><summary class="small">Add by typing a path</summary>
-          <div class="row"><input type="text" id="add-path" placeholder="/Users/you/GCAM/output/database_basexdb" style="flex:1">
-          <button class="btn" id="add-path-go">Add</button></div>
-          <p class="muted small">Read in place, like Choose. In Finder, select it and press ⌥⌘C to copy its path.</p></details>
-      </div>
-      ${data.error && !data.scenarios.length ? `<div class="card"><p class="error">${esc(data.error)}</p></div>` : ""}
+      ${head("scenarios", "Tick the scenarios to run and choose the reference every other one is compared with.")}
+      ${data.error && !hasScenarios ? `<div class="card"><p class="error">${esc(data.error)}</p></div>` : ""}
       ${problems ? `<div class="card"><h2>Entries APHIAM can't read</h2><ul class="alts">${problems}</ul></div>` : ""}
-      ${data.scenarios.length ? `<div class="card">
+      ${hasScenarios ? `<div class="card">
+        <h2>Scenarios in the folder</h2>
+        ${data.reference_in_folder ? "" : `<div class="callout warn"><strong>Choose a reference.</strong> The region config's default, <code>${esc(data.default_reference)}</code>, is not among these scenarios.</div>`}
         <table><thead><tr><th>Run</th><th>Reference</th><th>Label</th><th>Kind</th><th>Kept as</th><th></th></tr></thead><tbody>${rows}</tbody></table>
-        <p class="muted small">Default reference from the region config: <code>${esc(data.default_reference)}</code>${data.reference_in_folder ? "" : " (not among these: choose another)"}. Years: ${esc((data.years || []).join(", "))}.</p>
+        <p class="muted small" style="margin-top:10px">Default reference from the region config: <code>${esc(data.default_reference)}</code>${data.reference_in_folder ? "" : " (not among these, so choose another)"}. Years: <span class="mono">${esc((data.years || []).join(", "))}</span>.</p>
         <div class="row"><button class="btn primary" id="scenarios-save">Save selection</button><span id="scenarios-saved" class="muted small"></span>
-          <span style="flex:1"></span><button class="btn" id="scenarios-clear">Clear all</button></div>
-      </div>` : `<div class="empty">No scenarios yet: choose or drop one above.</div>`}
-      <div class="card">
-        <h2>Where APHIAM keeps scenarios</h2>
-        <label class="field"><span>Scenarios folder (blank for the default)</span>
-          <input type="text" id="scenarios-dir" value="${esc(data.scenarios_dir)}" placeholder="scenarios"></label>
-        <div class="row"><button class="btn" id="scenarios-dir-choose">Choose folder…</button>
-          <button class="btn" id="scenarios-dir-save">Use this folder</button>
-          <button class="btn" data-argv='${esc(JSON.stringify(["scenarios", "--scenarios-dir", data.scenarios_dir]))}'>Run aphiam scenarios</button></div>
-        <p class="muted small">Point it at a folder that already holds your GCAM outputs and APHIAM reads every scenario in it, in place.</p>
+          <span class="grow"></span><button class="btn" id="scenarios-clear">Clear all</button></div>
+      </div>` : `<div class="card"><div class="empty">No scenarios yet. Choose or drop one below.</div></div>`}
+      <div class="band r2e">
+        <div class="card">
+          <h2>Add a scenario</h2>
+          <div class="row" style="margin-top:0">
+            <button class="btn ${hasScenarios ? "" : "primary"}" id="choose-file">Choose a GCAM file…</button>
+            <button class="btn" id="choose-folder">Choose a BaseX database folder…</button>
+          </div>
+          <p class="muted small" style="margin-top:8px">Opens Finder. APHIAM reads what you choose where it is. Nothing is copied.</p>
+          <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="Drop GCAM files or database folders here">
+            <strong>Or drop GCAM files or BaseX database folders here.</strong>
+            <span class="muted small">APHIAM keeps its own copy, which you can clear later. Your original stays where it is.</span>
+          </div>
+          <div id="drop-status" class="muted small" aria-live="polite"></div>
+          <details><summary class="small">Add by typing a path</summary>
+            <div class="row"><input type="text" id="add-path" placeholder="/Users/you/GCAM/output/database_basexdb" style="flex:1">
+            <button class="btn" id="add-path-go">Add</button></div>
+            <p class="muted small" style="margin-top:6px">Read in place, like Choose. In Finder, select it and press ⌥⌘C to copy its path.</p></details>
+        </div>
+        <div class="card">
+          <h2>Where APHIAM keeps scenarios</h2>
+          <label class="field"><span>Scenarios folder (blank for the default)</span>
+            <input type="text" id="scenarios-dir" value="${esc(data.scenarios_dir)}" placeholder="scenarios"></label>
+          <div class="row"><button class="btn" id="scenarios-dir-choose">Choose folder…</button>
+            <button class="btn" id="scenarios-dir-save">Use this folder</button>
+            <button class="btn" data-argv='${esc(JSON.stringify(["scenarios", "--scenarios-dir", data.scenarios_dir]))}'>Run aphiam scenarios</button></div>
+          <p class="muted small" style="margin-top:10px">Point it at a folder that already holds your GCAM outputs and APHIAM reads every scenario in it, in place.</p>
+        </div>
       </div>`;
   };
 
@@ -455,7 +464,7 @@
     const total = files.reduce((n, f) => n + f.file.size, 0);
     const size = total >= 1e9 ? fmt(total / 1e9, 1) + " GB" : fmt(total / 1e6, 0) + " MB";
     if (total > 500e6 && !(await confirmDialog("Copy " + size + " into APHIAM?",
-      `<p>APHIAM keeps its own copy of ${esc(tops.join(", "))}; your original stays where it is.</p><p class="muted small">To avoid the copy, use <strong>Choose…</strong> instead: APHIAM then reads it where it is.</p>`, "Copy"))) return;
+      `<p>APHIAM keeps its own copy of ${esc(tops.join(", "))}. Your original stays where it is.</p><p class="muted small">To avoid the copy, use <strong>Choose…</strong> instead, and APHIAM reads it where it is.</p>`, "Copy"))) return;
     const batch = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
     let sent = 0, folder = "";
     try {
@@ -557,57 +566,67 @@
     if (runForm.emissions_mass === null) runForm.emissions_mass = opt.emissions_mass.default;
     if (runForm.population === "") runForm.population = "";
     const outputs = data.outputs.steps;
-    const stepCards = data.steps.concat(["all"]).map((step) => {
+    const stepRows = data.steps.concat(["all"]).map((step) => {
       const done = step === "all" ? Object.values(outputs).every(Boolean) : outputs[step];
-      return `<div class="step">
-        <div class="name"><span>${esc(step)}</span>${step === "all" ? "" : statusPill(done ? "output present" : "no output", done ? "ok" : "gray")}</div>
-        <button class="btn ${step === "all" ? "primary" : ""}" data-step="${esc(step)}">Run ${esc(step)}</button>
-        <span class="cmd" data-cmd-for="${esc(step)}"></span>
-      </div>`;
+      return `<tr class="${step === "all" ? "all" : ""}">
+        <td class="step-name">${esc(step)}</td>
+        <td class="step-state">${step === "all" ? `<span class="muted small">every step in order</span>` : statusPill(done ? "output present" : "no output", done ? "ok" : "gray")}</td>
+        <td><span class="cmd" data-cmd-for="${esc(step)}"></span></td>
+        <td class="step-go"><button class="btn ${step === "all" ? "primary" : ""}" data-step="${esc(step)}">Run ${esc(step)}</button></td>
+      </tr>`;
     }).join("");
     const est = data.estimate;
+    const macro = data.features.find((f) => f.name === "macro") || {};
     return `
-      <h1>Run</h1>
-      <p class="lead">Each step is one <code>aphiam run</code> command on ${esc(data.region.label)}; outputs go to <code>${esc(data.run_dir)}</code>. ${esc(data.scenario_count)} scenario(s) × up to ${esc(data.year_count)} years (each scenario runs to its own last period), reference <code>${esc(data.reference || "")}</code>.</p>
-      <div class="card">
-        <h2>Options</h2>
-        <div class="grid-2">
-          <fieldset><legend>Population</legend>
-            <label class="inline"><input type="radio" name="population" value="" ${!runForm.population ? "checked" : ""}> region default (<code>${esc(opt.population.default)}</code>)</label>
-            <label class="inline"><input type="radio" name="population" value="gcam" ${runForm.population === "gcam" ? "checked" : ""}> GCAM (recommended)</label>
-            <label class="inline"><input type="radio" name="population" value="baseline" ${runForm.population === "baseline" ? "checked" : ""}> the health baseline's own</label>
-            <div id="baseline-warning" class="callout warn small ${runForm.population === "baseline" ? "" : "hidden"}">${esc(opt.population.baseline_warning)}</div>
-          </fieldset>
-          <fieldset><legend>Power sector</legend>
-            <label class="inline"><input type="radio" name="power" value="gcam" ${runForm.power_sector !== "macro" ? "checked" : ""}> GCAM</label>
-            <label class="inline dim" title="${esc((data.features.find((f) => f.name === "macro") || {}).description || "")}"><input type="radio" name="power" value="macro" ${runForm.power_sector === "macro" ? "checked" : ""}> MACRO (in development)</label>
-          </fieldset>
-          <fieldset><legend>Emission masses</legend>
-            <label class="inline"><input type="radio" name="emissions_mass" value="package" ${runForm.emissions_mass !== "gcam" ? "checked" : ""}> from the region's emissions package</label>
-            <label class="inline ${opt.emissions_mass.gcam_available ? "" : "dim"}" title="${esc(opt.emissions_mass.note)}"><input type="radio" name="emissions_mass" value="gcam" ${runForm.emissions_mass === "gcam" ? "checked" : ""} ${opt.emissions_mass.gcam_available ? "" : "disabled"}> GCAM's own, spatially allocated by the package${opt.emissions_mass.gcam_available ? "" : " (this region's package cannot yet)"}</label>
-          </fieldset>
-          <fieldset><legend>Keep which steps' outputs</legend>
-            ${opt.keep.choices.map((k) => `<label class="inline"><input type="checkbox" name="keep" value="${esc(k)}" ${runForm.keep.includes(k) ? "checked" : ""}> ${esc(k)}</label>`).join("")}
-            <div class="muted small">Results (health, comparison with monitors, report) always stay. A kept output is reused when nothing that fed it changed, and the log says so.</div>
-          </fieldset>
-          <fieldset><legend>InMAP</legend>
-            <label class="field"><span>Iterations (0 runs to convergence)</span><input type="number" id="iterations" min="0" value="${esc(runForm.iterations)}" style="width:7rem"></label>
-            <label class="field"><span>Workers in parallel</span><input type="number" id="workers" min="1" value="${esc(runForm.workers)}" style="width:7rem"></label>
-            <label class="inline"><input type="checkbox" id="rebuild" ${runForm.rebuild_data ? "checked" : ""}> rebuild fixed datasets (<code>--rebuild-data</code>)</label>
-            <label class="inline"><input type="checkbox" id="unpinned" ${runForm.allow_unpinned ? "checked" : ""}> allow unpinned packages</label>
-          </fieldset>
+      ${head("run", `Each step is one <code>aphiam run</code> command on ${esc(data.region.label)}. Outputs go to <code>${esc(data.run_dir)}</code>.`)}
+      <div class="band r2">
+        <div class="card">
+          <h2>Time</h2>
+          ${est ? `<div class="estimate"><span class="figure">${/^about /.test(est.text) ? `<span class="about">about</span>${esc(est.text.slice(6))}` : esc(est.text)}</span><p>for the InMAP step. ${esc(est.note)}</p></div>` : `<p class="muted">Select scenarios first to estimate the time.</p>`}
+          ${est && est.suggest_cluster ? `<div class="callout warn" style="margin-top:16px"><strong>Consider a cluster.</strong> This run is more than one scenario-year. ${inlineMd(data.cluster_note)}</div>` : ""}
+          <ul class="alts">${data.features.filter((f) => f.name.startsWith("cluster")).map((f) => `<li class="dim" title="${esc(f.description)}"><span class="dot" aria-hidden="true"></span><span>${esc(f.description)}. In development, <code>${esc(f.command)}</code>.</span></li>`).join("")}</ul>
+        </div>
+        <div class="card">
+          <h2>This run</h2>
+          <table><tbody>
+            <tr><td>Scenarios</td><td class="num">${esc(data.scenario_count)}</td></tr>
+            <tr><td>Years, at most</td><td class="num">${esc(data.year_count)}</td></tr>
+            <tr><td>Reference</td><td class="num">${esc(data.reference || "")}</td></tr>
+          </tbody></table>
+          <p class="muted small" style="margin-top:10px">Each scenario runs to its own last period.</p>
         </div>
       </div>
       <div class="card">
-        <h2>Time</h2>
-        ${est ? `<p><strong>${esc(est.text)}</strong> for the InMAP step: ${esc(est.note)}</p>` : `<p class="muted">Select scenarios first to estimate the time.</p>`}
-        ${est && est.suggest_cluster ? `<div class="callout warn">This is more than one scenario-year: consider a cluster. ${esc(data.cluster_note)}</div>` : ""}
-        <ul class="alts">${data.features.filter((f) => f.name.startsWith("cluster")).map((f) => `<li class="dim" title="${esc(f.description)}"><span class="dot"></span>${esc(f.description)} (in development; <code>${esc(f.command)}</code>)</li>`).join("")}</ul>
+        <h2>Options</h2>
+        <fieldset class="frow"><legend>Population</legend><div class="fbody">
+          <label class="inline"><input type="radio" name="population" value="" ${!runForm.population ? "checked" : ""}> region default (<code>${esc(opt.population.default)}</code>)</label>
+          <label class="inline"><input type="radio" name="population" value="gcam" ${runForm.population === "gcam" ? "checked" : ""}> GCAM (recommended)</label>
+          <label class="inline"><input type="radio" name="population" value="baseline" ${runForm.population === "baseline" ? "checked" : ""}> the health baseline's own</label>
+          <div id="baseline-warning" class="callout warn small ${runForm.population === "baseline" ? "" : "hidden"}" style="margin-top:8px">${esc(opt.population.baseline_warning)}</div>
+        </div></fieldset>
+        <fieldset class="frow"><legend>Power sector</legend><div class="fbody">
+          <label class="inline"><input type="radio" name="power" value="gcam" ${runForm.power_sector !== "macro" ? "checked" : ""}> GCAM</label>
+          <label class="inline dim" title="${esc(macro.description || "")}"><input type="radio" name="power" value="macro" ${runForm.power_sector === "macro" ? "checked" : ""}> MACRO (in development)</label>
+        </div></fieldset>
+        <fieldset class="frow"><legend>Emission masses</legend><div class="fbody">
+          <label class="inline"><input type="radio" name="emissions_mass" value="package" ${runForm.emissions_mass !== "gcam" ? "checked" : ""}> from the region's emissions package</label>
+          <label class="inline ${opt.emissions_mass.gcam_available ? "" : "dim"}" title="${esc(opt.emissions_mass.note)}"><input type="radio" name="emissions_mass" value="gcam" ${runForm.emissions_mass === "gcam" ? "checked" : ""} ${opt.emissions_mass.gcam_available ? "" : "disabled"}> GCAM's own, spatially allocated by the package${opt.emissions_mass.gcam_available ? "" : " (this region's package cannot yet)"}</label>
+        </div></fieldset>
+        <fieldset class="frow"><legend>Keep which steps' outputs</legend><div class="fbody">
+          <div class="row" style="margin-top:0;gap:20px">${opt.keep.choices.map((k) => `<label class="inline" style="margin:0"><input type="checkbox" name="keep" value="${esc(k)}" ${runForm.keep.includes(k) ? "checked" : ""}> <span class="mono">${esc(k)}</span></label>`).join("")}</div>
+          <div class="muted small">Results (health, comparison with monitors, report) always stay. A kept output is reused when nothing that fed it changed, and the log says so.</div>
+        </div></fieldset>
+        <fieldset class="frow"><legend>InMAP</legend><div class="fbody">
+          <label class="field"><span>Iterations (0 runs to convergence)</span><input type="number" id="iterations" min="0" value="${esc(runForm.iterations)}" style="width:8rem"></label>
+          <label class="field"><span>Workers in parallel</span><input type="number" id="workers" min="1" value="${esc(runForm.workers)}" style="width:8rem"></label>
+          <label class="inline"><input type="checkbox" id="rebuild" ${runForm.rebuild_data ? "checked" : ""}> rebuild fixed datasets (<code>--rebuild-data</code>)</label>
+          <label class="inline"><input type="checkbox" id="unpinned" ${runForm.allow_unpinned ? "checked" : ""}> allow unpinned packages</label>
+        </div></fieldset>
       </div>
       <div class="card">
         <h2>Steps</h2>
-        <div class="steps">${stepCards}</div>
-        <p class="muted small">The command runs in the log below. It survives a page reload, and Cancel stops it.</p>
+        <table class="steps"><thead><tr><th>Step</th><th>Output</th><th>Exact command</th><th></th></tr></thead><tbody>${stepRows}</tbody></table>
+        <p class="muted small" style="margin-top:10px">The command runs in the log below. It survives a page reload, and Cancel stops it.</p>
       </div>`;
   };
   function readRunForm() {
@@ -675,11 +694,10 @@
       resultsForm.step = done.length ? done[done.length - 1] : "activity";
     }
     const step = resultsForm.step;
-    const tabs = `<div class="tabs" role="tablist">${order.map((s) => `<button class="tab ${s === step ? "active" : ""}" role="tab" aria-selected="${s === step}" data-result-step="${s}">${esc(RESULT_STEPS[s])} ${statusPill(r[s] ? "done" : "not run", r[s] ? "ok" : "gray")}</button>`).join("")}</div>`;
+    const tabs = `<div class="tabs" role="tablist">${order.map((s) => `<button class="tab ${s === step ? "active" : ""}" role="tab" aria-selected="${s === step}" data-result-step="${s}"><span>${esc(RESULT_STEPS[s])}</span>${statusPill(r[s] ? "done" : "not run", r[s] ? "ok" : "gray")}</button>`).join("")}</div>`;
     const body = r[step] ? await resultSections[step](data) :
-      `<div class="empty">The ${esc(RESULT_STEPS[step].toLowerCase())} step hasn't run for ${esc(data.region.label)} yet${NEEDS[step] ? ` (it needs the ${esc(NEEDS[step])} outputs first)` : ""}. <a href="#run">Run it on the Run screen</a>; its output will appear here.</div>`;
-    return `<h1>Results</h1>
-      <p class="lead">Run folder <code>${esc(data.run_dir)}</code>. One tab per step: once a step has run, its output is here.</p>
+      `<div class="card"><div class="empty">The ${esc(RESULT_STEPS[step].toLowerCase())} step hasn't run for ${esc(data.region.label)} yet${NEEDS[step] ? ` (it needs the ${esc(NEEDS[step])} outputs first)` : ""}. <a href="#run">Run it on the Run screen</a> and its output will appear here.</div></div>`;
+    return `${head("results", `Run folder <code>${esc(data.run_dir)}</code>. One tab per step. Once a step has run, its output is here.`)}
       ${syntheticNote(data)}${tabs}${body}`;
   };
 
@@ -697,14 +715,14 @@
         // A scenario runs to its own last period, so only a listed year before it is a gap.
         const last = (s.model_years || []).slice(-1)[0];
         const gaps = (s.years_missing || []).filter((y) => last === undefined || y < last);
-        return `<tr><td><strong>${esc(s.label)}</strong></td><td>${esc(s.scenario_name || "")}</td><td>${esc(s.kind)} <span class="mono small muted">${esc(s.source || "")}</span></td><td class="num">${num(s.rows)}</td><td>${esc((s.model_years || s.years_found || []).join(", "))}${gaps.length ? ` <span class="status warn">missing ${esc(gaps.join(", "))}</span>` : ""}</td><td class="num">${years.length ? `${num(pop[years[0]] * 1000)} → ${num(pop[years[years.length - 1]] * 1000)}` : ""}</td></tr>`;
+        return `<tr><td><strong>${esc(s.label)}</strong></td><td>${esc(s.scenario_name || "")}</td><td>${esc(s.kind)} <span class="mono small muted">${esc(s.source || "")}</span></td><td class="num">${num(s.rows)}</td><td class="mono small">${esc((s.model_years || s.years_found || []).join(", "))}${gaps.length ? ` <span class="status warn">missing ${esc(gaps.join(", "))}</span>` : ""}</td><td class="num">${years.length ? `${num(pop[years[0]] * 1000)} → ${num(pop[years[years.length - 1]] * 1000)}` : ""}</td></tr>`;
       }).join("");
       const shown = t.rows.slice(0, 500);
-      const tableRows = shown.map((row) => `<tr><td>${esc(row.sector_type)}</td><td>${esc(row.sector)}</td><td>${esc(row.flow)}: ${esc(row.flow_name)}</td><td class="small">${esc(row.unit)}</td>${t.years.map((y) => `<td class="num">${num(row[String(y)])}</td>`).join("")}</tr>`).join("");
+      const tableRows = shown.map((row) => `<tr><td>${esc(row.sector_type)}</td><td>${esc(row.sector)}</td><td>${esc(row.flow)}: ${esc(row.flow_name)}</td><td class="mono small">${esc(row.unit)}</td>${t.years.map((y) => `<td class="num">${num(row[String(y)])}</td>`).join("")}</tr>`).join("");
       return `
       <div class="card">
         <h2>Scenarios read from GCAM</h2>
-        <p class="muted small">${esc(a.gcam_region || "")}, model years ${esc((a.years || []).join(", "))}, each scenario to its own last period. Population is GCAM's, from the first to the last year.</p>
+        <p class="muted small">${esc(a.gcam_region || "")}, model years <span class="mono">${esc((a.years || []).join(", "))}</span>, each scenario to its own last period. Population is GCAM's, from the first to the last year.</p>
         <table><thead><tr><th>Label</th><th>GCAM scenario</th><th>Source</th><th class="num">Rows</th><th>Years</th><th class="num">Population</th></tr></thead><tbody>${scenarioRows}</tbody></table>
       </div>
       <div class="card">
@@ -731,7 +749,7 @@
       return `
       <div class="card">
         <h2>Emissions by pollutant and year</h2>
-        <p class="muted small">Kilotonnes a year, from the files InMAP reads: elevated stacks and the ground-level grid. Made by <code>${esc(producer.package || "")}</code> ${esc(producer.version || "")} <span class="mono small muted">${esc((producer.commit || "").slice(0, 12))}</span>.</p>
+        <p class="muted small">Kilotonnes a year, from the files InMAP reads, which are elevated stacks and the ground-level grid. Made by <code>${esc(producer.package || "")}</code> ${esc(producer.version || "")} <span class="mono small muted">${esc((producer.commit || "").slice(0, 12))}</span>.</p>
         <div class="row"><label class="field"><span>Show</span><select id="em-part">
           <option value="total_kt" ${part === "total_kt" ? "selected" : ""}>total</option>
           <option value="ground_kt" ${part === "ground_kt" ? "selected" : ""}>ground level</option>
@@ -742,17 +760,17 @@
       <div class="card">
         <h2>Other files the emissions package wrote</h2>
         <p class="muted small">Such as its emission factor table and checks. APHIAM doesn't read these. They're here to look at.</p>
-        ${files ? `<ul class="files">${files}</ul>` : `<div class="muted">none</div>`}
+        ${files ? `<ul class="files">${files}</ul>` : `<div class="empty">None.</div>`}
       </div>`;
     },
 
     async inmap(data) {
       const m = await api("/api/results/inmap");
-      const rows = m.rows.map((x) => `<tr><td>${esc(x.scenario)}</td><td>${esc(x.year)}</td><td>${statusPill(x.status || "?", x.status === "complete" ? "ok" : "warn")}</td><td>${x.converged === false ? statusPill("no", "warn") : x.converged ? "yes" : ""}</td><td class="num">${fmt(x.pop_weighted_pm25, 2)}</td><td class="num">${fmt(x.max_pm25, 1)}</td><td class="num">${num(x.cells)}</td></tr>`).join("");
+      const rows = m.rows.map((x) => `<tr><td class="mono">${esc(x.scenario)}</td><td class="mono">${esc(x.year)}</td><td>${statusPill(x.status || "?", x.status === "complete" ? "ok" : "warn")}</td><td>${x.converged === false ? statusPill("no", "warn") : x.converged ? "yes" : ""}</td><td class="num">${fmt(x.pop_weighted_pm25, 2)}</td><td class="num">${fmt(x.max_pm25, 1)}</td><td class="num">${num(x.cells)}</td></tr>`).join("");
       return `
       <div class="card">
         <h2>InMAP simulations</h2>
-        <p class="muted small">${esc(m.completed_jobs)} of ${esc(m.job_count)} simulations complete. PM2.5 in µg/m³: weighted by InMAP's own population, and the highest cell.</p>
+        <p class="muted small"><span class="mono">${esc(m.completed_jobs)}</span> of <span class="mono">${esc(m.job_count)}</span> simulations complete. PM2.5 in µg/m³, weighted by InMAP's own population, and in the highest cell.</p>
         <div class="table-wrap"><table><thead><tr><th>Scenario</th><th>Year</th><th>Status</th><th>Converged</th><th class="num">PM2.5 weighted by InMAP population (whole grid)</th><th class="num">Highest PM2.5</th><th class="num">Cells</th></tr></thead><tbody>${rows || `<tr><td colspan="7" class="muted">no simulations recorded</td></tr>`}</tbody></table></div>
       </div>`;
     },
@@ -763,11 +781,11 @@
       if (!resultsForm.year) resultsForm.year = String(data.years[data.years.length - 1] || "");
       const crfRows = data.crfs.map((c) => `<tr><td>${esc(c.label)}${c.primary ? " <strong>(primary)</strong>" : ""}</td><td class="mono small">${esc(c.crf_id)}</td><td>${esc(c.endpoint)}</td><td>${esc(c.source)}</td><td>${statusPill(c.status.startsWith("complete") ? "ran" : c.status, c.status.startsWith("complete") ? "ok" : "gray")}</td></tr>`).join("");
       const regionRows = data.region_avoided.filter((row) => row.crf_id === resultsForm.crf).map((row) =>
-      `<tr><td>${esc(row.scenario)}</td><td>${esc(row.year)}</td><td class="num">${fmt(row.avoided_deaths, 0)}</td><td class="num">${fmt(row.avoided_deaths_ci_low, 0)} to ${fmt(row.avoided_deaths_ci_high, 0)}</td></tr>`).join("");
+      `<tr><td class="mono">${esc(row.scenario)}</td><td class="mono">${esc(row.year)}</td><td class="num">${fmt(row.avoided_deaths, 0)}</td><td class="num">${fmt(row.avoided_deaths_ci_low, 0)} to ${fmt(row.avoided_deaths_ci_high, 0)}</td></tr>`).join("");
       return `
       ${data.health.inmap_converged === false ? `<div class="callout warn">${esc(data.health.inmap_note)}</div>` : ""}
       ${(data.health.warnings || []).map((w) => `<div class="callout warn">${esc(w)}</div>`).join("")}
-      <p class="muted">Deaths attributable to in-region PM2.5, and avoided deaths (reference ${esc(data.reference)} minus scenario), by every level the health package declares.</p>
+      <p class="muted">Deaths attributable to in-region PM2.5, and avoided deaths (reference <code>${esc(data.reference)}</code> minus scenario), by every level the health package declares.</p>
       <div class="card">
         <h2>Concentration-response functions</h2>
         <table><thead><tr><th>Function</th><th>ID</th><th>Endpoint</th><th>Source</th><th>Status</th></tr></thead><tbody>${crfRows}</tbody></table>
@@ -775,7 +793,7 @@
       <div class="card">
         <h2>Avoided deaths for the whole region</h2>
         <label class="field"><span>Function</span><select id="crf-select">${data.crfs.filter((c) => c.status.startsWith("complete")).map((c) => `<option value="${esc(c.crf_id)}" ${c.crf_id === resultsForm.crf ? "selected" : ""}>${esc(c.label)}</option>`).join("")}</select></label>
-        <table><thead><tr><th>Scenario</th><th>Year</th><th class="num">Avoided deaths</th><th class="num">CRF range</th></tr></thead><tbody>${regionRows || `<tr><td colspan="4" class="muted">no rows for this function</td></tr>`}</tbody></table>
+        <table style="max-width:760px"><thead><tr><th>Scenario</th><th>Year</th><th class="num">Avoided deaths</th><th class="num">CRF range</th></tr></thead><tbody>${regionRows || `<tr><td colspan="4" class="muted">no rows for this function</td></tr>`}</tbody></table>
       </div>
       <div class="card">
         <h2>By admin level</h2>
@@ -788,8 +806,8 @@
           <label class="field"><span>Year</span><select id="year-select">${data.years.map((y) => `<option ${String(y) === resultsForm.year ? "selected" : ""}>${esc(y)}</option>`).join("")}</select></label>
           <label class="field"><span>Scenario</span><select id="scenario-select"><option value="">all</option>${data.scenarios.map((s) => `<option ${s === resultsForm.scenario ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label>
         </div>
-        <div id="level-table" class="table-wrap"><div class="muted" style="padding:1rem">loading…</div></div>
-        <p class="muted small">Health is computed by admin unit. The InMAP grid is used only for the maps.</p>
+        <div id="level-table" class="table-wrap"><div class="muted">loading…</div></div>
+        <p class="muted small" style="margin-top:10px">Health is computed by admin unit. The InMAP grid is used only for the maps.</p>
       </div>`;
     },
 
@@ -801,11 +819,11 @@
       const names = (v.evaluation || {}).metrics || [];
       return `
       <div class="card">
-        <h2>Correction</h2>
+        <h2>Bias correction</h2>
         <dl class="kv">
           <dt>Status</dt><dd>${statusPill(v.status || "", v.status === "decided" ? "ok" : "warn")}</dd>
           <dt>Form, target</dt><dd>${esc(v.form)}, ${esc(t.kind)} ${esc(t.product || "")} ${esc((t.years || []).join(", "))}</dd>
-          <dt>Cells in the domain</dt><dd>${num((v.domain || {}).cells)}: ${num(c.corrected)} corrected, ${num(c.no_target)} without a target value, ${num(c.nearest)} from the nearest cell</dd>
+          <dt>Cells in the domain</dt><dd><span class="mono">${num((v.domain || {}).cells)}</span>, of which <span class="mono">${num(c.corrected)}</span> corrected, <span class="mono">${num(c.no_target)}</span> without a target value, <span class="mono">${num(c.nearest)}</span> from the nearest cell</dd>
         </dl>
         ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>Field (all monitors)</th>${names.map((n) => `<th class="num">${esc(n)}</th>`).join("")}</tr></thead><tbody>
           ${rows.map((row) => `<tr><td>${esc(row.field)}</td>${names.map((n) => `<td class="num">${fmt(row[n], 2)}</td>`).join("")}</tr>`).join("")}
@@ -819,17 +837,18 @@
       const r = data.outputs.steps;
       return `
       <div class="card">
-        <h2>Compare</h2>
-        ${r.compare ? `<dl class="kv">
-          <dt>Year, pollutant</dt><dd>${esc(v.year)}, ${esc(v.pollutant)}</dd>
-          <dt>Monitors</dt><dd>${esc(d.monitor_count)}</dd>
-          <dt>Mean residual (observed − modeled)</dt><dd>${fmt(d.mean_residual_ugm3, 2)} µg/m³</dd>
-          <dt>RMSE</dt><dd>${fmt(d.rmse_ugm3, 2)} µg/m³</dd>
-          <dt>Leave-one-out cross-validated RMSE of the fused surface (at stations)</dt><dd>${fmt(d.loo_fused_rmse_ugm3, 2)} µg/m³</dd>
-          <dt>Note</dt><dd class="muted small">${esc(v.note)}</dd></dl>
+        <h2>Comparison with monitors</h2>
+        ${r.compare ? `<table style="max-width:760px"><tbody>
+          <tr><td>Year, pollutant</td><td class="num">${esc(v.year)}, ${esc(v.pollutant)}</td></tr>
+          <tr><td>Monitors</td><td class="num">${esc(d.monitor_count)}</td></tr>
+          <tr><td>Mean residual (observed − modeled), µg/m³</td><td class="num">${fmt(d.mean_residual_ugm3, 2)}</td></tr>
+          <tr><td>RMSE, µg/m³</td><td class="num">${fmt(d.rmse_ugm3, 2)}</td></tr>
+          <tr><td>Leave-one-out cross-validated RMSE of the fused surface at stations, µg/m³</td><td class="num">${fmt(d.loo_fused_rmse_ugm3, 2)}</td></tr>
+          </tbody></table>
+          <p class="muted small" style="margin-top:10px">${esc(v.note)}</p>
           <details><summary>Monitor table (${data.compare.comparison.length} rows)</summary>
             <div class="table-wrap"><table><thead><tr><th>Station</th><th class="num">Observed</th><th class="num">Modeled</th><th class="num">Residual</th></tr></thead><tbody>
-            ${data.compare.comparison.map((m) => `<tr><td>${esc(m.station_id)}</td><td class="num">${fmt(m.observed_pm25_ugm3, 2)}</td><td class="num">${fmt(m.modeled_pm25_ugm3, 2)}</td><td class="num">${fmt(m.residual_ugm3, 2)}</td></tr>`).join("")}
+            ${data.compare.comparison.map((m) => `<tr><td class="mono">${esc(m.station_id)}</td><td class="num">${fmt(m.observed_pm25_ugm3, 2)}</td><td class="num">${fmt(m.modeled_pm25_ugm3, 2)}</td><td class="num">${fmt(m.residual_ugm3, 2)}</td></tr>`).join("")}
             </tbody></table></div></details>` : `<div class="empty">No comparison outputs (the region may have no air quality package).</div>`}
       </div>`;
     },
@@ -838,14 +857,14 @@
       const figures = data.figures.map((f) => `<figure><img src="/api/results/file?path=figures/${encodeURIComponent(f)}" alt="${esc(f)}" loading="lazy"><figcaption>${esc(f)}</figcaption></figure>`).join("");
       const record = data.record || {};
       const providers = record.providers || {};
-      const recordRows = Object.entries(providers).map(([role, p]) => `<tr><td>${esc(role)}</td><td><code>${esc(p.package)}</code> ${esc((p.producer || {}).version || "")}</td><td class="mono small">${esc(((p.producer || {}).commit || "").slice(0, 12))}</td><td>${!p.matches_pin ? statusPill("not at pin", "warn") : p.uncommitted_changes ? statusPill("at pin, uncommitted changes", "warn") : statusPill("at pin", "ok")}</td></tr>`).join("");
+      const recordRows = Object.entries(providers).map(([role, p]) => `<tr><td>${esc(role)}</td><td><code>${esc(p.package)}</code> <span class="mono">${esc((p.producer || {}).version || "")}</span></td><td class="mono small">${esc(((p.producer || {}).commit || "").slice(0, 12))}</td><td>${!p.matches_pin ? statusPill("not at pin", "warn") : p.uncommitted_changes ? statusPill("at pin, uncommitted changes", "warn") : statusPill("at pin", "ok")}</td></tr>`).join("");
       const activity = record.activity || {};
-      const scenarioRows = Object.entries(activity.scenarios || {}).map(([label, s]) => `<tr><td>${esc(label)}</td><td class="mono small">${esc(s.source)}</td><td class="mono small">${esc(Object.values(s.source_sha256 || {}).map((h) => h.slice(0, 12)).join(", "))}</td></tr>`).join("");
+      const scenarioRows = Object.entries(activity.scenarios || {}).map(([label, s]) => `<tr><td class="mono">${esc(label)}</td><td class="mono small">${esc(s.source)}</td><td class="mono small">${esc(Object.values(s.source_sha256 || {}).map((h) => h.slice(0, 12)).join(", "))}</td></tr>`).join("");
       return `
       <div class="card">
         <h2>Figures and maps</h2>
         ${figures ? `<div class="figures">${figures}</div>` : `<div class="empty">No figures: run the report step.</div>`}
-        ${data.tables.length ? `<p class="muted small">Tables: ${data.tables.map((t) => `<a href="/api/results/file?path=tables/${encodeURIComponent(t)}" target="_blank">${esc(t)}</a>`).join(", ")}</p>` : ""}
+        ${data.tables.length ? `<p class="small" style="margin-top:14px">Tables: ${data.tables.map((t) => `<a href="/api/results/file?path=tables/${encodeURIComponent(t)}" target="_blank">${esc(t)}</a>`).join(", ")}</p>` : ""}
       </div>
       <div class="card">
         <h2>Methods paragraph and bibliography</h2>
@@ -854,20 +873,20 @@
       </div>
       <div class="card">
         <h2>What this run was built from</h2>
-        <p class="muted small"><code>run_record.json</code>: the version of every input.</p>
+        <p class="muted small">From <code>run_record.json</code>, the version of every input.</p>
         <table><thead><tr><th>Role</th><th>Package</th><th>Commit</th><th>Pin</th></tr></thead><tbody>${recordRows || `<tr><td colspan="4" class="muted">no packages recorded</td></tr>`}</tbody></table>
-        <dl class="kv">
+        <dl class="kv" style="margin:16px 0">
           <dt>Region config</dt><dd class="mono small">${esc(record.region_config || "")} ${esc((record.region_config_sha256 || "").slice(0, 12))}</dd>
-          <dt>InMAP</dt><dd>${esc((record.options || {}).inmap || "")}; converged: ${esc(String(data.health.inmap_converged))}</dd>
-          <dt>Population</dt><dd>${esc(data.health.population_source)}</dd>
-          <dt>Options</dt><dd class="small">${esc(Object.entries(record.options || {}).map(([k, v]) => k + ": " + (Array.isArray(v) ? v.join(", ") : v)).join("; "))}</dd>
+          <dt>InMAP</dt><dd><span class="mono">${esc((record.options || {}).inmap || "")}</span>, converged: <span class="mono">${esc(String(data.health.inmap_converged))}</span></dd>
+          <dt>Population</dt><dd class="mono">${esc(data.health.population_source)}</dd>
+          <dt>Options</dt><dd class="mono small">${Object.entries(record.options || {}).map(([k, v]) => esc(k + ": " + (Array.isArray(v) ? v.join(", ") : v))).join("<br>")}</dd>
           <dt>Health baseline</dt><dd>${esc((data.health.health_baseline || {}).admin_units)} ${esc((data.health.health_baseline || {}).admin_level)} units, from ${esc(((data.health.health_baseline || {}).producer || {}).package)} ${esc(((data.health.health_baseline || {}).producer || {}).version || "")} <span class="mono small muted">${esc((((data.health.health_baseline || {}).producer || {}).commit || "").slice(0, 12))}</span></dd>
         </dl>
         ${scenarioRows ? `<table><thead><tr><th>Scenario</th><th>Source</th><th>SHA-256</th></tr></thead><tbody>${scenarioRows}</tbody></table>` : ""}
       </div>
       <div class="card dim">
         <h2>For GCAM modelers (planned)</h2>
-        <ul class="alts">${data.features.map((f) => `<li class="dim"><span class="dot"></span>${esc(f.description)} — in development (<code>${esc(f.command)}</code>)</li>`).join("")}</ul>
+        <ul class="alts">${data.features.map((f) => `<li class="dim"><span class="dot" aria-hidden="true"></span><span>${esc(f.description)}. In development, <code>${esc(f.command)}</code>.</span></li>`).join("")}</ul>
       </div>`;
     },
   };
@@ -879,12 +898,12 @@
     if (resultsForm.table !== "exposure") q.set("crf_id", resultsForm.crf);
     try {
       const data = await api("/api/results/table?" + q.toString());
-      if (!data.rows.length) { box.innerHTML = `<div class="muted" style="padding:1rem">no rows</div>`; return; }
+      if (!data.rows.length) { box.innerHTML = `<div class="muted">no rows</div>`; return; }
       const columns = Object.keys(data.rows[0]).filter((c) => !["level"].includes(c));
       box.innerHTML = `<table><thead><tr>${columns.map((c) => `<th class="${typeof data.rows[0][c] === "number" ? "num" : ""}">${esc(c)}</th>`).join("")}</tr></thead><tbody>` +
-        data.rows.slice(0, 1000).map((row) => `<tr>${columns.map((c) => `<td class="${typeof row[c] === "number" ? "num" : ""}">${typeof row[c] === "number" ? fmt(row[c], 2) : esc(row[c])}</td>`).join("")}</tr>`).join("") +
-        `</tbody></table>` + (data.total > 1000 ? `<div class="muted small" style="padding:.4rem">showing 1000 of ${data.total} rows, and the CSV has them all</div>` : "");
-    } catch (e) { box.innerHTML = `<div class="error" style="padding:1rem">${esc(e.message)}</div>`; }
+        data.rows.slice(0, 1000).map((row) => `<tr>${columns.map((c) => `<td class="${typeof row[c] === "number" ? "num" : /_id$/.test(c) ? "mono" : ""}">${typeof row[c] === "number" ? (c === "year" ? esc(row[c]) : fmt(row[c], 2)) : esc(row[c])}</td>`).join("")}</tr>`).join("") +
+        `</tbody></table>` + (data.total > 1000 ? `<div class="muted small">showing 1000 of ${data.total} rows, and the CSV has them all</div>` : "");
+    } catch (e) { box.innerHTML = `<div class="error">${esc(e.message)}</div>`; }
   }
   function wireResults() {
     $$("button[data-result-step]").forEach((button) => button.addEventListener("click", () => { resultsForm.step = button.getAttribute("data-result-step"); render(); }));
@@ -897,17 +916,22 @@
   // ---- Analysis
   screens.analysis = async function () {
     const data = await api("/api/analysis");
+    const rows = data.features.map((f) => {
+      const argv = ["analysis", f.name, "--region", data.region_argument];
+      return `<tr>
+        <td class="mono" style="font-weight:600">${esc(f.name)}</td>
+        <td>${esc(f.description)}</td>
+        <td>${statusPill("in development", "in_development")}${cmdLine(argv)}</td>
+        <td style="text-align:right"><button class="btn small" aria-disabled="true" data-argv='${esc(JSON.stringify(argv))}'>Run (shows what is missing)</button></td>
+      </tr>`;
+    }).join("");
     return `
-      <h1>Analysis</h1>
-      <p class="lead">Analyses of a finished run. All are in development (<code>src/aphiam/run/development.py</code>): each button exists and runs its command, which says so.</p>
+      ${head("analysis", `None of these is built yet. Each button runs its command, which says what is missing. The list comes from <code>src/aphiam/run/development.py</code>.`)}
       ${data.run_exists ? "" : `<div class="callout">No finished run for ${esc(data.region.label)} yet.</div>`}
-      <div class="grid-2">${data.features.map((f) => `
-        <div class="card dim">
-          <h3>${esc(f.name)} ${statusPill("in development", "gray")}</h3>
-          <p>${esc(f.description)}</p>
-          <div class="row"><button class="btn" aria-disabled="true" data-argv='${esc(JSON.stringify(["analysis", f.name, "--region", data.region_argument]))}'>Run (shows what is missing)</button></div>
-          ${cmdLine(["analysis", f.name, "--region", data.region_argument])}
-        </div>`).join("")}</div>`;
+      <div class="card">
+        <h2>Analyses</h2>
+        <table><thead><tr><th>Analysis</th><th>What it will do</th><th>Status and command</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+      </div>`;
   };
 
   // ---- History
@@ -915,22 +939,21 @@
     const data = await api("/api/history");
     const rows = data.entries.map((e) => `
       <tr>
-        <td class="small">${esc(when(e.started))}</td>
+        <td class="mono small" style="white-space:nowrap">${esc(when(e.started))}</td>
         <td><code>${esc(e.command)}</code>${e.message && e.outcome !== "ok" ? `<div class="muted small">${esc(e.message)}</div>` : ""}</td>
         <td>${statusPill(e.outcome.replace("_", " "), e.outcome)}</td>
-        <td class="small">${esc(e.origin)}</td>
+        <td class="mono small">${esc(e.origin)}</td>
         <td class="num small">${e.seconds == null ? "" : fmt(e.seconds, 0) + " s"}</td>
-        <td>
+        <td style="white-space:nowrap;text-align:right">
           <button class="btn small" data-copy="${esc(e.command)}">Copy</button>
           <button class="btn small" data-argv='${esc(JSON.stringify(e.argv))}'>Rerun</button>
           <a class="btn small" href="/api/history/${encodeURIComponent(e.id)}/log" target="_blank">Log</a>
         </td>
       </tr>`).join("");
     return `
-      <h1>History</h1>
-      <p class="lead">Every <code>aphiam</code> command run from the app or the terminal, with its outcome and log (<code>${esc(data.file)}</code>; <code>aphiam history</code>).</p>
-      ${rows ? `<div class="card"><div class="table-wrap" style="max-height:70vh"><table><thead><tr><th>When</th><th>Command</th><th>Outcome</th><th>From</th><th class="num">Took</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`
-        : `<div class="empty">Nothing yet. Run a command.</div>`}`;
+      ${head("history", `With its outcome and log, from <code>${esc(data.file)}</code>. The command line shows the same list with <code>aphiam history</code>.`)}
+      ${rows ? `<div class="card"><h2>Commands, newest first</h2><div class="table-wrap" style="max-height:70vh;border-top:0"><table><thead><tr><th>When</th><th>Command</th><th>Outcome</th><th>From</th><th class="num">Took</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`
+        : `<div class="card"><div class="empty">Nothing yet. Run a command.</div></div>`}`;
   };
 
   // ---- Settings
@@ -940,39 +963,41 @@
     const latest = inmap.latest_check;
     const keys = data.keys.length ? data.keys.map((k) => `
       <div class="row">
-        <label class="field" style="flex:1"><span><code>${esc(k.env)}</code> — ${esc(k.description)} (${esc(k.package)}) ${k.url ? `<a href="${esc(k.url)}" target="_blank" rel="noopener">get one</a>` : ""}; ${k.set ? "set" : "missing"}</span>
+        <label class="field" style="flex:1"><span><code>${esc(k.env)}</code> ${k.set ? statusPill("set", "ok") : statusPill("missing", "missing")}<br><span class="muted" style="font-weight:400">${esc(k.description)} (${esc(k.package)}) ${k.url ? `<a href="${esc(k.url)}" target="_blank" rel="noopener">Get one</a>` : ""}</span></span>
           <input type="password" autocomplete="off" data-key="${esc(k.env)}" placeholder="${k.set ? "enter a new value to replace it" : "paste the key"}"></label>
         <button class="btn" data-save-key="${esc(k.env)}">Save</button>
       </div>`).join("") : `<p class="muted">This region's packages name no credentials.</p>`;
     return `
-      <h1>Settings</h1>
+      ${head("settings", "")}
       <div class="card">
         <h2>API keys</h2>
-        <p class="muted small">Write only: a key goes to <code>aphiam keys set NAME</code> on its standard input, into <code>.env</code>, and is never shown, logged or recorded.</p>
+        <p class="muted small">Write only. A key goes to <code>aphiam keys set NAME</code> on its standard input, into <code>.env</code>, and is never shown, logged or recorded.</p>
         ${keys}
       </div>
+      <div class="band r2e">
       <div class="card">
         <h2>InMAP version</h2>
         <dl class="kv">
-          <dt>Pinned</dt><dd>${esc(inmap.label)} ${esc(inmap.version || "")}, model data ${esc(inmap.model_data_version || "")} (<code>configs/inmap/${esc(inmap.name)}.yaml</code>)</dd>
-          <dt>Installed</dt><dd>${inmap.installed ? esc(inmap.installed_version || "yes") : "not installed"}</dd>
-          <dt>Newer release?</dt><dd>${latest ? (inmap.newer_available ? statusPill("newer: " + latest.latest.tag, "warn") + ` <a href="${esc(latest.latest.url || "#")}" target="_blank" rel="noopener">release</a>` : statusPill("pinned is the latest", "ok")) + ` <span class="muted small">checked ${esc(when(latest.checked_at_utc))}</span>` : `<span class="muted">not checked. Press the button (this is the only time APHIAM contacts GitHub)</span>`}</dd>
-          <dt>Available configs</dt><dd>${esc((inmap.configs || []).join(", "))}</dd>
+          <dt>Pinned</dt><dd>${esc(inmap.label)} <span class="mono">${esc(inmap.version || "")}</span>, model data <span class="mono">${esc(inmap.model_data_version || "")}</span> (<code>configs/inmap/${esc(inmap.name)}.yaml</code>)</dd>
+          <dt>Installed</dt><dd>${inmap.installed ? `<span class="mono">${esc(inmap.installed_version || "yes")}</span>` : statusPill("not installed", "missing")}</dd>
+          <dt>Newer release?</dt><dd>${latest ? (inmap.newer_available ? statusPill("newer: " + latest.latest.tag, "warn") + ` <a href="${esc(latest.latest.url || "#")}" target="_blank" rel="noopener">release</a>` : statusPill("pinned is the latest", "ok")) + ` <span class="muted small">checked ${esc(when(latest.checked_at_utc))}</span>` : `<span class="muted">Not checked. The button below checks, and it is the only time APHIAM contacts GitHub.</span>`}</dd>
+          <dt>Available configs</dt><dd class="mono">${esc((inmap.configs || []).join(", "))}</dd>
         </dl>
         <div class="row"><button class="btn" data-argv='${esc(JSON.stringify(["inmap", "--check-newer", "--region", data.region.synthetic ? data.region.path : data.region.name]))}'>Check for a newer Global InMAP</button></div>
-        <p class="muted small">Adopting a new release changes every result, so it is a maintainer decision (docs/how-to/releasing.md).</p>
+        <p class="muted small" style="margin-top:10px">Adopting a new release changes every result, so it is a maintainer decision (<code>docs/how-to/releasing.md</code>).</p>
       </div>
       <div class="card">
         <h2>Where outputs go</h2>
         <dl class="kv">
-          <dt>This region's run folder</dt><dd class="mono">${esc(data.run_dir)}</dd>
-          <dt>All runs</dt><dd class="mono">${esc(data.results_root)}/&lt;region&gt;/</dd>
-          <dt>Downloads and caches</dt><dd class="mono">${esc(data.cache_dir)}</dd>
-          <dt>Command history</dt><dd class="mono">${esc(data.history_file)}</dd>
+          <dt>This region's run folder</dt><dd class="mono small">${esc(data.run_dir)}</dd>
+          <dt>All runs</dt><dd class="mono small">${esc(data.results_root)}/&lt;region&gt;/</dd>
+          <dt>Downloads and caches</dt><dd class="mono small">${esc(data.cache_dir)}</dd>
+          <dt>Command history</dt><dd class="mono small">${esc(data.history_file)}</dd>
         </dl>
-        <label class="field"><span>Run folder for ${esc(data.region.label)} (blank for the default, <code>${esc(data.default_run_dir)}</code>)</span>
+        <label class="field" style="margin-top:18px"><span>Run folder for ${esc(data.region.label)} (blank for the default, <code>${esc(data.default_run_dir)}</code>)</span>
           <input type="text" id="run-dir" value="${esc(data.run_dir === data.default_run_dir ? "" : data.run_dir)}" placeholder="${esc(data.default_run_dir)}"></label>
         <div class="row"><button class="btn" id="run-dir-save">Save</button><span id="run-dir-saved" class="muted small"></span></div>
+      </div>
       </div>
       <div class="card">
         <h2>About</h2>
@@ -1010,8 +1035,7 @@
   screens.build = async function () {
     const data = await api("/api/build");
     return `
-      <h1>Build a region</h1>
-      <p class="lead">For data builders: a region runs once its data packages write the layouts in <code>docs/schemas/</code>. Check a package's output folder before its commit is pinned in a region config.</p>
+      ${head("build", "For data builders. A region runs once its data packages write the layouts in <code>docs/schemas/</code>. Check a package's output folder before its commit is pinned in a region config.")}
       <div class="card">
         <h2>Check a package's output</h2>
         <label class="field"><span>Folder holding the package's <code>manifest.json</code></span><input type="text" id="package-dir" placeholder="/path/to/output"></label>
@@ -1019,7 +1043,7 @@
       </div>
       <div class="card"><h2>How regions fit together</h2>${markdown(data.regions_doc)}</div>
       <div class="card"><h2>Example region config</h2><pre class="md"><code>${esc(data.example_config)}</code></pre></div>
-      ${data.schemas.map((s) => `<div class="card"><h2>${esc(s.schema)} <span class="muted small mono">${esc(s.file)}</span></h2>${markdown(s.text)}</div>`).join("")}`;
+      ${data.schemas.map((s) => `<div class="card"><h2><span class="mono">${esc(s.schema)}</span> <span class="muted small mono" style="font-weight:400">${esc(s.file)}</span></h2>${markdown(s.text)}</div>`).join("")}`;
   };
   function wireBuild() {
     const input = $("#package-dir");
@@ -1043,11 +1067,11 @@
     });
     document.title = titles[name] + " · APHIAM";
     const box = $("#screen");
-    box.innerHTML = `<h1>${esc(titles[name])}</h1><p class="muted">loading…</p>`;
+    box.innerHTML = `${head(name, "loading…")}`;
     try {
       box.innerHTML = await screens[name]();
     } catch (error) {
-      box.innerHTML = `<h1>${esc(titles[name])}</h1><div class="card"><p class="error">${esc(error.message)}</p><p class="muted small">Check the region config and the command log.</p></div>`;
+      box.innerHTML = `${head(name, "")}<div class="card"><div class="callout warn"><strong>This screen could not load.</strong> ${esc(error.message)}</div><p class="muted small">Check the region config and the command log.</p></div>`;
       return;
     }
     if (wires[name]) wires[name]();

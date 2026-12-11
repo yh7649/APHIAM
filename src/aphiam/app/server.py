@@ -92,8 +92,10 @@ class TokenMiddleware:
 
                 page = (
                     "<!doctype html><meta charset='utf-8'><title>APHIAM</title>"
-                    "<body style='font-family:system-ui;margin:3rem;max-width:40rem'>"
-                    "<h1>APHIAM app</h1><p>This page needs the link that "
+                    '<body style=\'font:16px/1.5 "IBM Plex Sans",Arial,sans-serif;'
+                    "color:#000;background:#fff;margin:48px;max-width:40rem'>"
+                    "<h1 style='font-size:28px;margin:0 0 16px;padding-bottom:10px;"
+                    "border-bottom:4px solid #000'>APHIAM app</h1><p>This page needs the link that "
                     "<code>aphiam app</code> printed in the terminal, which carries a "
                     "one-time token. Open that link.</p></body>"
                 )
@@ -468,7 +470,7 @@ def create_app(
         if argv and argv[0] == "app":
             return error("the app is already running", 409)
         if argv[:2] == ["keys", "set"]:
-            return error("use the Settings screen to enter a key; it is never typed in the log")
+            return error("use the Settings screen to enter a key. It is never typed in the log")
         return job_json(runner.start(argv, note=str(data.get("note") or "")))
 
     async def get_command(request: Request):

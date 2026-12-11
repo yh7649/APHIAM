@@ -292,7 +292,7 @@ def chain(region: providers.Region, info: RegionInfo) -> list[dict[str, Any]]:
             "title": "GCAM output",
             "kind": "method (any region)",
             "current": f"APHIAM {__version__} reads GCAM XML or BaseX output",
-            "detail": f"GCAM region {region.settings.get('gcam', {}).get('region', '?')}; "
+            "detail": f"GCAM region {region.settings.get('gcam', {}).get('region', '?')}, "
             f"years {region.settings.get('gcam', {}).get('years', [])}",
             "status": "ok",
             "alternatives": [
@@ -454,7 +454,7 @@ def choose_path(kind: str, prompt: str) -> dict[str, Any]:
     except (OSError, subprocess.TimeoutExpired) as problem:
         return {"unavailable": str(problem)}
     if done.returncode != 0:
-        return {"unavailable": "no file chooser on this machine; paste the path instead"}
+        return {"unavailable": "no file chooser on this machine, so paste the path instead"}
     path = done.stdout.strip()
     return {"path": path} if path else {"cancelled": True}
 
