@@ -93,7 +93,7 @@ Run screen has one button per step, each showing the exact command it will run.
 
 A Korea run of two scenarios and eight years is sixteen InMAP simulations, each about 5
 hours to convergence on a 14-core laptop. `aphiam run inmap` prints its estimate of the time
-before it starts and suggests a cluster when that comes to hours or more.
+before it starts and suggests a cluster for more than one scenario-year.
 
 ## 4. Running your own scenarios
 

@@ -98,8 +98,8 @@ for the release after v1.
    - **Steps.** Each step is a button (activity, emissions, inmap, correct, health, compare,
      report, and all) showing its exact command, with a live log and a cancel.
    - **Time.** Before a long run, estimate it (scenario-years × about 5 hours per InMAP
-     run) and suggest a cluster when it comes to hours or more. The app never drives a
-     cluster over SSH. The command line does (`aphiam cluster setup`, `run`, `status`,
+     run) and suggest a cluster when it covers more than one scenario-year. The app never
+     drives a cluster over SSH. The command line does (`aphiam cluster setup`, `run`, `status`,
      `fetch`). Two cluster modes:
      - APHIAM writes a ready-to-submit folder (`--cluster folder`, built, see
        [`how-to/run_on_a_cluster.md`](how-to/run_on_a_cluster.md))
@@ -136,8 +136,9 @@ The project owner chose these answers to the first version's open questions.
 2. **Checking for a newer InMAP stays a button** (and `aphiam inmap --check-newer`), never
    automatic, so the app sends nothing unless asked. Releases check it anyway
    ([`how-to/releasing.md`](how-to/releasing.md)).
-3. **The cluster suggestion stays at two hours** of estimated InMAP time, about four
-   Korea scenario-years.
+3. **The cluster suggestion shows for any run of more than one scenario-year.** Changed
+   on 2026-12-11 from two hours of estimated InMAP time, once a converged run measured
+   about five hours.
 4. **The synthetic example stays `aphiam app --demo`**, for trying the app, tests and
    screenshots. It is not a region in `configs/regions/`.
 5. **The command box runs only `aphiam` commands and refuses `keys set`**, so keys never

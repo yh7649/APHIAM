@@ -79,8 +79,9 @@ READS = {
 # reference 2021 took 30,259 iterations, about 0.58 s each on a 14-core laptop, so about
 # five hours (2026-12-11).
 MINUTES_PER_INMAP_RUN = 300
-# From this long, the time estimate suggests a cluster.
-CLUSTER_SUGGESTION_MINUTES = 120
+# A run of more than this many scenario-years suggests a cluster, whatever the workers
+# (project owner, 2026-12-11): at about five hours each, any longer run is a cluster job.
+CLUSTER_SUGGESTION_SCENARIO_YEARS = 1
 CLUSTER_MODES = ("submit", "folder")
 EMISSIONS_STAMP = "aphiam_inputs.json"
 
@@ -157,7 +158,7 @@ def estimate(scenario_years: int, workers: int = 1, iterations: int = 0) -> dict
         text = f"about {minutes:.0f} minutes"
     else:
         text = f"about {hours:.1f} hours" if hours < 48 else f"about {hours / 24:.1f} days"
-    suggest = minutes >= CLUSTER_SUGGESTION_MINUTES
+    suggest = scenario_years > CLUSTER_SUGGESTION_SCENARIO_YEARS
     return {
         "scenario_years": scenario_years,
         "workers": workers,
@@ -168,7 +169,11 @@ def estimate(scenario_years: int, workers: int = 1, iterations: int = 0) -> dict
         "note": (
             f"{scenario_years} InMAP simulations at about {MINUTES_PER_INMAP_RUN} minutes each"
             + (f", {workers} in parallel" if workers > 1 else "")
-            + (". Consider a cluster for runs this long (--cluster folder)." if suggest else ".")
+            + (
+                ". Consider a cluster for more than one scenario-year (--cluster folder)."
+                if suggest
+                else "."
+            )
         ),
     }
 

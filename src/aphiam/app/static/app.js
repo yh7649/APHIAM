@@ -601,7 +601,7 @@
       <div class="card">
         <h2>Time</h2>
         ${est ? `<p><strong>${esc(est.text)}</strong> for the InMAP step: ${esc(est.note)}</p>` : `<p class="muted">Select scenarios first to estimate the time.</p>`}
-        ${est && est.suggest_cluster ? `<div class="callout warn">This is hours or more on a laptop: consider a cluster. ${esc(data.cluster_note)}</div>` : ""}
+        ${est && est.suggest_cluster ? `<div class="callout warn">This is more than one scenario-year: consider a cluster. ${esc(data.cluster_note)}</div>` : ""}
         <ul class="alts">${data.features.filter((f) => f.name.startsWith("cluster")).map((f) => `<li class="dim" title="${esc(f.description)}"><span class="dot"></span>${esc(f.description)} (in development; <code>${esc(f.command)}</code>)</li>`).join("")}</ul>
       </div>
       <div class="card">

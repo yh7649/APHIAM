@@ -41,8 +41,10 @@ def test_estimate_scales_with_scenario_years_and_suggests_a_cluster() -> None:
     short = run.estimate(1, workers=4)
     assert short["minutes"] == 75 and not short["suggest_cluster"]
     assert short["text"] == "about 1.2 hours"
+    assert not run.estimate(1)["suggest_cluster"]
     two = run.estimate(2)
     assert two["minutes"] == 600 and two["suggest_cluster"]
+    assert run.estimate(2, workers=8)["suggest_cluster"]
     assert two["text"] == "about 10.0 hours"
     long = run.estimate(16, workers=1)
     assert long["minutes"] == 4800 and "3.3 days" in long["text"]

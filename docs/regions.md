@@ -69,7 +69,7 @@ and installed commit. The health baseline and monitor data are reused while the 
 release is unchanged. The log says `reusing` or `Reused` when that happens.
 
 **Time.** Before the InMAP step runs, APHIAM estimates its time (scenario-years × about 5
-hours, divided by `--workers`) and suggests a cluster when that comes to hours or more.
+hours, divided by `--workers`) and suggests a cluster for more than one scenario-year.
 `--cluster folder` writes the InMAP jobs as a folder for a Slurm cluster
 (`configs/clusters/<name>.yaml`, named by `--cluster-config`, default `della`), and the run
 stops there. `aphiam cluster run` copies it to the cluster and submits it, and `aphiam
