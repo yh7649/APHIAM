@@ -50,8 +50,10 @@ One feature per unit, polygons with a coordinate reference system.
 
 Every year must cover every unit. APHIAM uses the shares, multiplied by GCAM's national
 population, unless the user chooses the baseline's own counts. For a model year the
-baseline lacks, APHIAM uses the latest year before it, so projections should reach as far
-as possible.
+baseline lacks, APHIAM uses the latest year before it. Past the last year, each unit and age
+band starts from its value and growth over the last two years and moves to GCAM's growth
+(`src/aphiam/health/README.md`), so projections should reach as far as possible and end
+with two consecutive years.
 
 ## `mortality.csv`
 

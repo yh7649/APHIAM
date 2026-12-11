@@ -7,9 +7,18 @@ run folder (default ``results/runs/aphiam/<region>/``):
   one activity table per scenario (``activity/``, ``aphiam/gcam-activity/1``).
 - ``emissions``: the region's emissions package turns that activity into InMAP-ready
   emissions (``emissions/``, ``aphiam/emissions-bundle/2``).
-- ``inmap``: one InMAP simulation per scenario-year (``inmap/``).
+- ``inmap``: one InMAP simulation per scenario-year (``inmap/``). With ``--cluster folder`` it
+  writes a folder for a Slurm cluster instead (``inmap/cluster/<run ID>/``, inmap/cluster.py),
+  and the run stops there until ``aphiam cluster collect`` brings the outputs in. A later
+  local ``inmap`` step reuses the collected outputs while it asks for the same
+  ``--iterations`` and the emissions bundle is unchanged, and says why when it does not.
+- ``correct``: correction terms per InMAP cell, from a base run and a target such as
+  satellite PM2.5, with their evaluation against monitors (``correction/``). It runs only
+  when the region config has a ``correction`` block (``correction/README.md``).
 - ``health``: the region's health package builds its baseline (``health_baseline/``), then
   exposure, population and deaths for every scenario against the reference (``health/``).
+  With a ``correction`` block it uses the corrected PM2.5. Without one it uses raw InMAP
+  PM2.5 and warns (aphiam-M4 (health-uses-bias-corrected-pm25)).
 - ``compare`` (the comparison step): the region's air quality package supplies monitor data
   (``observations/``) and the reference scenario's InMAP simulation for the evaluation year
   is compared with it (``compare/``). The ``compare`` options of the region config decide
@@ -50,7 +59,9 @@ from aphiam.run.providers import (
     withheld_credentials,
 )
 
-STEPS = ("activity", "emissions", "inmap", "health", "compare", "report")
+STEPS = ("activity", "emissions", "inmap", "correct", "health", "compare", "report")
+# What runs after InMAP, in order, as after `aphiam cluster collect`.
+AFTER_INMAP = STEPS[STEPS.index("inmap") + 1 :]
 FIXED_DATA = {"health": "health_baseline", "air_quality": "observations"}
 # The intermediate outputs a user can choose to keep. The results always stay.
 INTERMEDIATE = ("activity", "emissions", "inmap")
@@ -59,6 +70,7 @@ DEFAULT_KEEP = INTERMEDIATE  # nothing is deleted unless the user asks
 READS = {
     "emissions": ("activity",),
     "inmap": ("emissions",),
+    "correct": ("inmap",),
     "health": ("inmap", "activity"),
     "compare": ("inmap",),
     "report": (),
@@ -85,6 +97,8 @@ class RunOptions:
     rebuild_data: bool = False
     keep: tuple[str, ...] = DEFAULT_KEEP
     cluster: str | None = None
+    # The cluster in configs/clusters/ a --cluster folder is written for.
+    cluster_config: str = "della"
     # Where emission masses come from: the region's emissions package (``package``) or
     # GCAM's own non-CO2 output, spatially allocated by the package (``gcam``).
     emissions_mass: str | None = None
@@ -152,13 +166,14 @@ def estimate(scenario_years: int, workers: int = 1, iterations: int = 0) -> dict
         "note": (
             f"{scenario_years} InMAP simulations at about {MINUTES_PER_INMAP_RUN} minutes each"
             + (f", {workers} in parallel" if workers > 1 else "")
-            + (
-                ". Consider a cluster for runs this long (cluster modes are in development)."
-                if suggest
-                else "."
-            )
+            + (". Consider a cluster for runs this long (--cluster folder)." if suggest else ".")
         ),
     }
+
+
+def commands_for(steps: tuple[str, ...]) -> str:
+    """The commands that run these steps one at a time, for a message."""
+    return ", then ".join(f"`aphiam run {step}`" for step in steps)
 
 
 def _record_options(run_dir: Path, **options: object) -> None:
@@ -205,6 +220,23 @@ def emissions_mass(region: Region, options: RunOptions) -> str:
     return mass
 
 
+# aphiam-R5 (korea-years-2021-on-five-year-steps)
+def check_activity_years(manifest: dict[str, Any], region: Region) -> None:
+    """Stop when a scenario lacks a model year that gcam.years lists, before any later step."""
+    gaps = {
+        str(s["label"]): s["years_missing"]
+        for s in manifest.get("scenarios", [])
+        if s.get("years_missing")
+    }
+    if gaps:
+        listed = ", ".join(f"{label} lacks {years}" for label, years in sorted(gaps.items()))
+        raise ProviderError(
+            f"the scenarios do not reach every year of gcam.years in {region.path}: {listed}. "
+            "Use scenarios that run to the last of those years, or end gcam.years at the "
+            "scenarios' last period. Nothing after the activity step was run."
+        )
+
+
 def activity(region: Region, options: RunOptions) -> None:
     from aphiam.gcam.scenarios import ScenarioError, build_activity
 
@@ -225,6 +257,7 @@ def activity(region: Region, options: RunOptions) -> None:
         )
     except ScenarioError as error:
         raise ProviderError(str(error)) from error
+    check_activity_years(manifest, region)
     path = options.run_dir / RECORD_FILENAME
     existing = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
     existing["activity"] = {
@@ -252,6 +285,7 @@ def _emissions_inputs(region: Region, options: RunOptions) -> dict[str, Any]:
     if not activity_manifest.is_file():
         raise ProviderError(f"no activity in {options.run_dir}: run the activity step first")
     manifest = json.loads(activity_manifest.read_text(encoding="utf-8"))
+    check_activity_years(manifest, region)
     mass = emissions_mass(region, options)
     return {
         "emissions_mass": mass,
@@ -396,8 +430,8 @@ def fixed_data(region: Region, role: str, options: RunOptions, **values: str) ->
 def inmap(region: Region, options: RunOptions) -> None:
     from aphiam.inmap.jobs import DEFAULT_INSTALLATION_MANIFEST, prepare_run_instructions, run_all
 
-    if options.cluster:
-        not_available(f"cluster_{options.cluster}")
+    if options.cluster == "submit":
+        not_available("cluster_submit")
     bundles = read_manifest(
         region.provider("emissions"), options.run_dir / "emissions", allow_unpinned=True
     )
@@ -405,6 +439,25 @@ def inmap(region: Region, options: RunOptions) -> None:
         # Asked for explicitly: the emissions bundle on disk must be the one asked for.
         _check_mass_source(bundles, options.emissions_mass)
     require_reference(options.run_dir, reference_scenario(region, options))
+    if options.cluster == "folder":
+        cluster_folder(region, options)
+        return
+    from aphiam.inmap.cluster import collected_run, retire_record
+
+    # Collected outputs are reused unless the user forces InMAP by leaving it out of --keep.
+    # Their run_key hashes the cluster's paths, so the local cache would never match them.
+    collected, why_not = collected_run(options.run_dir, options.iterations)
+    if collected and "inmap" not in options.keep:
+        why_not = "--keep leaves InMAP out"
+    if collected and why_not is None:
+        print(f"inmap: reusing the outputs collected from {collected}")
+        return
+    if collected:
+        print(
+            f"inmap: not reusing the outputs collected from {collected}: {why_not}. Running "
+            "InMAP here and moving its record to inmap_cluster_earlier in run_record.json."
+        )
+    retire_record(options.run_dir)
     jobs = prepare_run_instructions(
         options.run_dir / "emissions",
         DEFAULT_INSTALLATION_MANIFEST,
@@ -423,8 +476,216 @@ def inmap(region: Region, options: RunOptions) -> None:
     run_all(jobs, max_workers=options.workers, force="inmap" not in options.keep)
 
 
+def cluster_folder(region: Region, options: RunOptions) -> Path:
+    """Write the InMAP jobs as a folder to copy to a Slurm cluster and submit there."""
+    from aphiam.inmap.cluster import load_cluster_settings, write_folder
+    from aphiam.inmap.installation import load_settings
+
+    inmap_name = str(region.settings.get("inmap", "global_inmap"))
+    cluster = load_cluster_settings(options.cluster_config)
+    folder = write_folder(
+        options.run_dir / "emissions",
+        options.run_dir,
+        region=region.name,
+        inmap_settings=load_settings(inmap_name),
+        cluster=cluster,
+        num_iterations=options.iterations,
+    )
+    _record_options(
+        options.run_dir,
+        inmap=inmap_name,
+        keep=list(options.keep),
+        inmap_cluster_folder=str(folder.relative_to(options.run_dir)),
+    )
+    jobs = len(json.loads((folder / "cluster_manifest.json").read_text("utf-8"))["jobs"])
+    print(
+        f"wrote {jobs} InMAP jobs for {cluster.get('label', cluster['name'])} to {folder}\n"
+        "Next: `make della` copies it to the cluster and submits it "
+        f"(docs/how-to/run_on_a_cluster.md). {folder / 'README.md'} gives the same steps by "
+        "hand."
+    )
+    return folder
+
+
+# aphiam-M4 (health-uses-bias-corrected-pm25), aphiam-M5 (where-the-correction-runs)
+def correction_settings(region: Region):
+    """The region config's ``correction`` block, checked, or None when it has none."""
+    from aphiam.correction.settings import CorrectionError, parse
+
+    block = region.settings.get("correction")
+    if block is None:
+        return None
+    try:
+        return parse(block, where=f"{region.path}: correction")
+    except CorrectionError as error:
+        raise ProviderError(str(error)) from error
+
+
+def correction_terms(region: Region, options: RunOptions):
+    """The correction terms the health step applies, or None without a ``correction`` block.
+
+    Refuses terms that are missing, made with another ``correction`` block, made from a
+    base run or target files that have changed since, or made from a monitor target
+    (``correction.step.check_current``).
+    """
+    from aphiam.correction.settings import CorrectionError
+    from aphiam.correction.step import check_current
+    from aphiam.correction.terms import read_terms
+
+    settings = correction_settings(region)
+    if settings is None:
+        return None
+    try:
+        terms = read_terms(options.run_dir / "correction")
+        check_current(terms, settings, options.run_dir)
+    except CorrectionError as error:
+        raise ProviderError(str(error)) from error
+    return terms
+
+
+def _inmap_run(run_dir: Path, scenario: str, year: int) -> tuple[Path, dict[str, Any]]:
+    """One of the run's InMAP simulations, which must be complete, and its record.
+
+    The record's path is relative to the run folder, so it still holds when the folder is
+    copied from a cluster to a laptop.
+    """
+    from aphiam.correction.step import shapefile_sha256
+
+    output = run_dir / "inmap" / "outputs" / scenario / str(year) / "concentrations.shp"
+    state_path = output.parent / "run_state.json"
+    state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.is_file() else {}
+    if state.get("status") != "complete" or not output.is_file():
+        raise ProviderError(
+            f"no complete InMAP simulation of {scenario} {year} in {run_dir / 'inmap'}: run "
+            "the InMAP step for it first"
+        )
+    jobs = run_dir / "inmap" / "run_jobs.json"
+    iterations = (
+        int(json.loads(jobs.read_text(encoding="utf-8")).get("num_iterations", 0))
+        if jobs.is_file()
+        else None
+    )
+    return output, {
+        "kind": "run",
+        "scenario": scenario,
+        "year": int(year),
+        "path": output.relative_to(run_dir).as_posix(),
+        "sha256": shapefile_sha256(output),
+        "iterations": iterations,
+        "converged": None if iterations is None else iterations == 0,
+        "run_state": state,
+    }
+
+
+def correct(region: Region, options: RunOptions) -> None:
+    from aphiam.compare.monitors import file_sha256, observation_table, read_observations
+    from aphiam.correction import settings as correction
+    from aphiam.correction.step import build_correction, read_base, shapefile_sha256
+    from aphiam.health.baseline import load_baseline
+    from aphiam.inmap.outputs import read_output
+
+    settings = correction_settings(region)
+    if settings is None:
+        print(
+            f"correct: {region.label} has no correction block, so it is skipped. The health step will "
+            "use raw InMAP PM2.5 and say so (aphiam-M4)."
+        )
+        return
+    if settings.status == "provisional":
+        print(
+            "warning: the correction settings are provisional (aphiam-M5 is open), so results "
+            "built on them are provisional too"
+        )
+    try:
+        scenario, year = settings.evaluation_run()
+        evaluated_path, evaluated_record = _inmap_run(options.run_dir, scenario, year)
+        evaluated = read_output(evaluated_path)
+        if settings.base.kind == "run":
+            base_scenario, base_year = str(settings.base.scenario), int(settings.base.year or 0)
+            if (base_scenario, base_year) == (scenario, year):
+                base, base_record = evaluated, evaluated_record
+            else:
+                base_file, base_record = _inmap_run(options.run_dir, base_scenario, base_year)
+                base = read_output(base_file)
+        else:
+            base_file = correction.base_path(settings.base)
+            base = read_base(base_file, settings.base.column)
+            base_record = {
+                "kind": "shapefile",
+                "path": str(base_file),
+                "sha256": shapefile_sha256(base_file),
+            }
+        files = None
+        if settings.target.kind != "monitors":
+            years = sorted(
+                {
+                    *settings.target.years,
+                    *(y for alt in settings.evaluation.alternative_years for y in alt),
+                }
+            )
+            files = correction.target_files(settings.target, tuple(years))
+        units = load_baseline(fixed_data(region, "health", options)).units
+        bounds = tuple(float(value) for value in units.to_crs("EPSG:4326").total_bounds)
+        annual, observations = None, None
+        if "air_quality" in region.providers:
+            compare_year = int(region.settings.get("compare", {}).get("year", year))
+            folder = fixed_data(region, "air_quality", options, evaluation_year=str(compare_year))
+            annual, source = read_observations(folder)
+            observations = {
+                "producer": source.get("producer"),
+                "table_sha256": file_sha256(observation_table(folder, source)),
+            }
+        manifest_path = build_correction(
+            settings,
+            run_grid=evaluated,
+            base=base,
+            base_record=base_record,
+            domain_bounds=bounds,
+            output_dir=options.run_dir / "correction",
+            target_files=files,
+            annual=annual,
+            observations=observations,
+            compare=compare_settings(region),
+            evaluated=evaluated,
+            evaluated_record=evaluated_record,
+        )
+    except correction.CorrectionError as error:
+        raise ProviderError(str(error)) from error
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    tally = manifest["counts"]
+    path = options.run_dir / RECORD_FILENAME
+    existing = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    existing["correction"] = {
+        key: manifest[key]
+        for key in ("status", "form", "missing", "grid_mismatch", "config_sha256", "counts")
+    } | {
+        "base": {k: v for k, v in manifest["base"].items() if k != "run_state"},
+        "target": manifest["target"],
+        "manifest_sha256": file_sha256(manifest_path),
+    }
+    path.write_text(json.dumps(existing, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(
+        f"correction ({settings.form}, target {settings.target.kind}): {tally['corrected']} of "
+        f"{manifest['domain']['cells']} cells in the domain corrected, {tally['no_target']} "
+        f"without a target value and {tally['no_base']} without a base value left raw, "
+        f"{tally['nearest']} from the nearest cell, {tally['base_clamped_to_zero']} base cells "
+        "set to zero"
+    )
+    if settings.target.kind == "monitors":
+        print(
+            "note: a monitor target makes the monitor residual surface, which never feeds the "
+            "health step (aphiam-M3), so these terms are a diagnostic and health will refuse them"
+        )
+    if manifest["base"].get("converged") is False:
+        print(
+            f"warning: the base run stopped after {manifest['base']['iterations']} iterations, "
+            "so its correction terms are a diagnostic, not a result"
+        )
+    print(f"correction outputs in {manifest_path.parent}")
+
+
 def health(region: Region, options: RunOptions) -> None:
-    from aphiam.health.assess import run_health
+    from aphiam.health.assess import UNCORRECTED_WARNING, run_health
     from aphiam.health.baseline import load_baseline
     from aphiam.health.population import BASELINE_WARNING, DEFAULT_SOURCE
 
@@ -435,6 +696,9 @@ def health(region: Region, options: RunOptions) -> None:
     )
     if population == "baseline":
         print(f"warning: {BASELINE_WARNING}")
+    terms = correction_terms(region, options)
+    if terms is None:
+        print(f"warning: {UNCORRECTED_WARNING}")
     baseline = load_baseline(fixed_data(region, "health", options))
     manifest = run_health(
         options.run_dir / "inmap" / "run_jobs.json",
@@ -443,6 +707,7 @@ def health(region: Region, options: RunOptions) -> None:
         options.run_dir / "health",
         reference=reference,
         population_source=population,
+        correction=terms,
     )
     _record_options(options.run_dir, reference_scenario=reference, population=population)
     written = json.loads(manifest.read_text(encoding="utf-8"))
@@ -587,14 +852,25 @@ def run_steps(region: Region, steps: tuple[str, ...], options: RunOptions) -> No
         "activity": activity,
         "emissions": emissions,
         "inmap": inmap,
+        "correct": correct,
         "health": health,
         "compare": compare,
         "report": report,
     }
-    for step in steps:
+    for position, step in enumerate(steps):
         functions[step](region, options)
         if step == "emissions" and len(steps) > 1:
             require_reference(options.run_dir, reference_scenario(region, options))
+        if step == "inmap" and options.cluster == "folder":
+            # The later steps read InMAP's outputs, which the cluster has not made yet. Nothing
+            # is removed either, since health still needs the activity.
+            later = steps[position + 1 :]
+            if later:
+                print(
+                    f"stopped before {', '.join(later)}: InMAP runs on the cluster. After "
+                    f"`make della-fetch`, run {commands_for(later)}."
+                )
+            return
     removed = discard_unkept(options.run_dir, steps, options.keep)
     if removed:
         print(

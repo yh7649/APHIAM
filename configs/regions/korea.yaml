@@ -5,9 +5,14 @@ region: korea
 name: South Korea
 
 gcam:
-  # The region's name inside GCAM output, and the years read from every scenario.
+  # The region's name inside GCAM output, and the years read from every scenario: 2021, then
+  # every five-year period to the scenarios' last (aphiam-R5,
+  # korea-years-2021-on-five-year-steps). A scenario that lacks one of them stops the run
+  # after the activity step, with the missing years named. For scenarios that end sooner,
+  # end this list at their last period.
   region: South Korea
-  years: [2021, 2025, 2030, 2035, 2040, 2045, 2050]   # aphiam-R5 (korea-years-2021-on-five-year-steps)
+  years: [2021, 2025, 2030, 2035, 2040, 2045, 2050, 2055, 2060, 2065, 2070, 2075, 2080, 2085,
+          2090, 2095, 2100]
 
 activity:
   # gcam: GCAM's own power sector. macro: a MACRO run instead (in development).
@@ -33,15 +38,22 @@ providers:
     commit: fe8f1acdbe8bea5474a31df8ff9f77a293972496
     # --power-factors picks power's emission factors: capss_only (calibrated to CAPSS 2021,
     # like every other source) or kepco (KEPCO's uncalibrated, facility-reported factors,
-    # from the nzk-emissions-kepco plug-in). To use kepco, change it here and add the plug-in
-    # at its release's commit under plugins: (docs/regions.md). Installing the plug-in alone
-    # changes no factor, so it is left out while the setting is capss_only.
+    # from the nzk-emissions-kepco plug-in below). To use kepco, change only that word.
+    # Installing the plug-in alone changes no factor
+    # (aphiam-R3, korea-kepco-plugin-listed-capss-only-default).
     # --years builds the bundle for gcam.years (APHIAM fills {years}, one argument per year).
     command: [nzk-emissions, build, --activity, "{activity_dir}", --output-dir, "{output_dir}",
               --power-factors, capss_only, --years, "{years}"]
     home_env: NZK_EMISSIONS_HOME
     schema: aphiam/emissions-bundle/2
     gcam_mass_args: [--mass-source, gcam]
+    plugins:
+      # KEPCO's measured power-plant emission factors. The build uses them only with
+      # --power-factors kepco in the command above, and the bundle's manifest says which
+      # factors were used (power_factors). Release v1.0.1.
+      - package: nzk-emissions-kepco
+        source: git+https://github.com/yh7649/nzk-emissions-kepco.git@5ba591c3cf6e8df95c9e3abe2ea2cd3e6290c3dc
+        commit: 5ba591c3cf6e8df95c9e3abe2ea2cd3e6290c3dc
   health:
     package: nzk-health
     source: git+https://github.com/yh7649/nzk-health.git@50656ae4c5c12306c4cc6c2511f32f2061276a32
@@ -91,3 +103,32 @@ compare:
 run:
   # The scenario every other one is compared with.
   reference_scenario: ref
+
+# Bias correction of InMAP PM2.5 before the health step (aphiam-M4, decided). PROVISIONAL:
+# the base run, the target, the satellite years and the grid are open (aphiam-M5). These
+# values are the project owner's leaning, not a decision. Change them here once aphiam-M5 is
+# decided, and set status: decided. src/aphiam/correction/README.md explains every key.
+correction:
+  status: provisional
+  form: additive                 # target minus base, added to every scenario
+  base:                          # APHIAM's own 2021 run of the reference scenario
+    kind: run
+    scenario: ref
+    year: 2021
+  target:
+    kind: satellite
+    product: WashU ACAG SatPM V6.GL.02.04 CNN PM2.5
+    # The folder holding the yearly NetCDF files, set in .env or the environment. APHIAM never
+    # downloads them. A run stops with a message if the setting or a file is missing.
+    files_setting: APHIAM_SATELLITE_PM25_DIR
+    file_pattern: "V6GL02.04.CNNPM25.GL.{year}01-{year}12.nc"
+    variable: PM25
+    years: [2019, 2020, 2021, 2022, 2023]   # the 2019-2023 mean (provisional, aphiam-M5)
+    min_valid_share: 0.0         # any valid pixel gives a cell a value (provisional)
+  missing: none                  # a cell without a satellite value keeps its raw value
+  grid_mismatch: refuse
+  domain_margin_degrees: 1.0
+  evaluation:                    # against AirKorea monitors (the target may be fit to them)
+    metrics: [n, mean_bias, nmb, nme, rmse, r]
+    held_out: external_target
+    alternative_years: [[2021]]  # also evaluate 2021 alone, which the owner wants to test

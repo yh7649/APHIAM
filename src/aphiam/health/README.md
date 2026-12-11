@@ -14,9 +14,22 @@ them.
 | Admin units with boundaries, population by unit × age band × year, baseline mortality rates by unit × age band × year | the region's health data package (`aphiam/health-baseline/1`) | which units, their boundaries, the population split, the baseline mortality rates |
 | National population by year | the GCAM scenario | the population total |
 | Concentration-response functions | `reference/crf_parameters.csv`, plus the region's own in its `crfs.csv` | the coefficient, its range, its age range (start and end age) |
+| Correction terms per InMAP cell | the correct step (`correction/`), when the region config has a `correction:` block | each cell's term, applied to TotalPM25 before anything else |
 
-The concentration is in-region PM2.5 in each scenario (from the region's own emissions), not
-total ambient PM2.5. The deaths are those attributable to in-region PM2.5.
+The health step uses bias-corrected PM2.5 (decision aphiam-M4). When the region config has a
+`correction:` block, every InMAP cell's TotalPM25 is corrected with the correct step's terms
+before it is averaged, and InMAP's own value is kept beside it as `TotalPM25_raw`. The
+components stay raw. The step also gives the central deaths from `TotalPM25_raw`
+(`deaths_raw`, `avoided_deaths_raw`), and the report shows them beside the corrected ones.
+The correction term is the same in every model year to 2100, so the raw results show how
+much of each result comes from it (decision aphiam-M8, open). [`correction/README.md`](../correction/README.md) explains the terms.
+The step refuses terms made with another `correction:` block, from a base run or target
+files that have changed, or for another grid. It also refuses terms from a monitor target,
+whose corrected field is the fused surface that aphiam-M3 keeps out of this step.
+
+Without a `correction:` block the step runs on raw InMAP PM2.5 and warns. That concentration
+is in-region PM2.5 in each scenario (from the region's own emissions), not total ambient
+PM2.5, and the deaths are those attributable to in-region PM2.5.
 
 ## 1. Population-weighted exposure: from grid cells to admin units
 
@@ -56,11 +69,55 @@ total splits across units and age bands:
 Pop(unit, age, year) = GCAM total(year) × baseline(unit, age, y*) / Σ baseline(·, ·, y*)
 ```
 
-`y*` is the model year if the baseline has it, else the latest year before it (projections
-that end in 2042 hold their 2042 split for 2045 and 2050), else the earliest year after it.
+`y*` is the model year if the baseline has it, else the latest year before it, else the
+earliest year after it (decision aphiam-H6).
 
 The option `--population baseline` uses the baseline's own counts instead. APHIAM warns when
 it is chosen, because population then no longer matches the GCAM run's.
+
+### Past the baseline's last year
+
+The baseline's population ends at some year T (2042 for Korea), while GCAM's scenarios may
+run to 2100. Past T, every unit and age band follows GCAM's population (decision
+aphiam-H7, `population.py: join_to_gcam`). The join keeps each series continuous and
+differentiable at T: the same value and the same growth rate on both sides.
+
+```text
+G(t)       GCAM's national population, a monotone cubic (PCHIP) on ln G through its model years
+g          d ln G/dt at T
+s_i        ln B_i(T) − ln B_i(T−1), series i's own log growth over its last year
+
+ln P_i(t)  = ln B_i(T) + [ln G(t) − ln G(T)] + (s_i − g) τ (1 − exp(−(t − T)/τ))
+```
+
+A series starts at its own value with its own growth, and its growth moves to GCAM's with a
+time constant τ of 10 years. About two thirds of the difference is gone after 10 years and
+99% after 46. Summed over the series, these paths need not add up to a sensible total, so
+every series in year t is rescaled to a national target N(t):
+
+```text
+a          = ln B_N(T) − ln G(T)          the gap between the baseline's total and GCAM's
+s_N        = Σ B_i(T) s_i / B_N(T)        the baseline's national growth
+b          = (s_N − g) + a / τ
+ln N(t)    = ln G(t) + (a + b (t − T)) exp(−(t − T)/τ)
+
+Pop_i(t)   = P_i(t) × N(t) / Σ P_i(t)
+```
+
+N starts at the baseline's total with its slope and converges to GCAM's total over the same
+time constant. The rescaling factor is 1 at T with zero slope, so every series stays
+continuous and differentiable. A series with no people at T keeps none. One with no people
+in the year before T has no growth of its own and follows GCAM's from the start.
+
+How this meets the population option:
+
+- `gcam` (the default) uses only the joined series' split, times GCAM's total, as before T.
+- `baseline` uses the joined series as they are, so its total moves from the baseline's to
+  GCAM's. Past T it needs GCAM's population too.
+
+For Korea with GCAM-KAIST's population, Sejong grows about 0.9% a year at 2042 while GCAM
+falls about 0.5%. Joined, Sejong keeps growing until 2048 and then falls with GCAM. The
+national total starts about 4,600 people below GCAM's at 2042 and stays within 0.3% of it.
 
 ## 3. Baseline mortality
 
@@ -120,11 +177,11 @@ Concentrations are averaged over the population of the model year.
 
 | File | Rows |
 |---|---|
-| `exposure.csv` | level, area, scenario, year: population-weighted PM2.5 and components, population |
-| `deaths.csv` | level, area, CRF, scenario, year: attributable deaths, lower, upper |
-| `avoided_deaths.csv` | level, area, CRF, year, reference, scenario: avoided deaths, lower, upper |
+| `exposure.csv` | level, area, scenario, year: population-weighted PM2.5 (corrected, when a correction ran, with `TotalPM25_raw` beside it) and components, population |
+| `deaths.csv` | level, area, CRF, scenario, year: attributable deaths, lower, upper, and `deaths_raw` (central, from raw InMAP) when a correction ran |
+| `avoided_deaths.csv` | level, area, CRF, year, reference, scenario: avoided deaths, lower, upper, and `avoided_deaths_raw` when a correction ran |
 | `crf_status.csv` | each CRF: complete, or blocked and why |
-| `manifest.json` | the options, the baseline and GCAM years used for every scenario-year, whether InMAP converged |
+| `manifest.json` | the options, the baseline and GCAM years used for every scenario-year, the year after which population is joined to GCAM's (`population_joined_to_gcam`, null when no model year is past it), whether InMAP converged, and `correction`: the correction applied (form, target, base run, counts, cells set to zero in each scenario-year), or null with a warning |
 
 ## Not yet included
 

@@ -30,11 +30,11 @@ for the release after v1.
   from the region config and the data packages, never from the app.
 - **One region per run.** A run covers only the user's own GCAM region, at the resolution of
   its data packages. There is no global filler data.
-- **A run is a sequence of steps.** GCAM output → emissions → InMAP → health → comparison
-  with monitors → report. A data package (per region) fills each step, or a method (any
-  region), or both. Show the steps, and in each step the package or method in use, its
-  version, and its alternatives (grayed out where in development). Today the alternatives
-  are:
+- **A run is a sequence of steps.** GCAM output → emissions → InMAP → correction →
+  health → comparison with monitors → report. A data package (per region) fills each step,
+  or a method (any region), or both. Show the steps, and in each step the package or method
+  in use, its version, and its alternatives (grayed out where in development). Today the
+  alternatives are:
   - InMAP: Global InMAP, or a fork from a link
   - power sector: GCAM, or MACRO
   - emission masses: the data package's, or GCAM's own, spatially allocated by the package
@@ -95,15 +95,15 @@ for the release after v1.
        package declares `gcam_mass_args`)
      - which steps' outputs to keep, with InMAP's kept by default. When a saved output is
        reused because nothing that fed it changed, the log says so.
-   - **Steps.** Each step is a button (activity, emissions, inmap, health, compare, report,
-     and all) showing its exact command, with a live log and a cancel.
+   - **Steps.** Each step is a button (activity, emissions, inmap, correct, health, compare,
+     report, and all) showing its exact command, with a live log and a cancel.
    - **Time.** Before a long run, estimate it (scenario-years × about 30 minutes per InMAP
      run) and suggest a cluster when it comes to hours or more. The app never drives a
-     cluster over SSH. Two cluster modes are planned:
-     - APHIAM installed on the cluster submits the jobs
-     - APHIAM writes a ready-to-submit folder
-
-     Both are in development.
+     cluster over SSH. The command line does (`aphiam cluster setup`, `run`, `status`,
+     `fetch`). Two cluster modes:
+     - APHIAM writes a ready-to-submit folder (`--cluster folder`, built, see
+       [`how-to/run_on_a_cluster.md`](how-to/run_on_a_cluster.md))
+     - APHIAM installed on the cluster submits the jobs (in development)
 4. **Results.** For a finished run in `results/runs/aphiam/<region>/`:
    - deaths and avoided deaths (reference minus scenario) by every admin level the package
      declares, and for the region

@@ -23,14 +23,16 @@ what makes APHIAM fast enough to run across a set of GCAM scenarios.
 ```bash
 make install            # Python 3.11+, makes .venv with APHIAM and the region's pinned data packages
 make inmap-install      # InMAP and its data: about 1.3 GB to download, 7.4 GB on disk
-cp .env.example .env    # add the credentials the region's data packages need
+cp .env.example .env    # add the credentials the region's data packages need, and the
+                        # folder of satellite PM2.5 files the bias correction reads
 # drop GCAM scenarios into scenarios/: XML output files or BaseX database folders
 .venv/bin/aphiam run all --region korea
 ```
 
 Outputs land in `results/runs/aphiam/<region>/`. You get emissions, InMAP concentrations,
-health tables at every level, a comparison with monitor observations, figures, and a methods
-paragraph with its bibliography. `run_record.json` records every input's version.
+their bias correction, health tables at every level, a comparison with monitor observations,
+figures, and a methods paragraph with its bibliography. `run_record.json` records every
+input's version.
 `aphiam --help` lists the commands, and `make help` lists the same commands as make targets.
 APHIAM keeps every command in a history with its output (`aphiam history`).
 
@@ -47,11 +49,15 @@ app is meant to become.
 | activity | read each scenario's technology activity and population for the region | GCAM output, read by APHIAM |
 | emissions | turn activity into InMAP-ready emissions (stacks and a ground-level grid) | the region's emissions package |
 | inmap | one InMAP simulation per scenario-year | APHIAM, with a pinned InMAP (`configs/inmap/`) |
-| health | PM2.5 by admin unit, GCAM's population split by the region's data, baseline mortality rates, concentration-response functions | APHIAM's method, the region's health package |
+| correct | bias-correction terms per InMAP cell, from a base run and a target such as satellite PM2.5, evaluated against monitors | APHIAM's method, the region config's `correction:` block, files the user supplies |
+| health | bias-corrected PM2.5 by admin unit, GCAM's population split by the region's data, baseline mortality rates, concentration-response functions | APHIAM's method, the region's health package |
 | compare | the reference scenario's InMAP simulation compared with the region's monitoring stations (the comparison step) | APHIAM's method, the region's air quality package |
 | report | tables and figures | APHIAM |
 
-[`src/aphiam/health/README.md`](src/aphiam/health/README.md) explains the health method.
+[`src/aphiam/health/README.md`](src/aphiam/health/README.md) explains the health method, and
+[`src/aphiam/correction/README.md`](src/aphiam/correction/README.md) the bias correction. A
+region config without a `correction:` block skips the correct step, and the health step then
+runs on raw InMAP PM2.5 and warns.
 [`docs/regions.md`](docs/regions.md) explains how regions and their data packages fit
 together, and [`docs/schemas/`](docs/schemas/README.md) gives the file layout every data
 package must write.
@@ -95,13 +101,15 @@ Another country's packages work the same way once they write the layouts in
 configs/
   regions/          one config per region: GCAM region, years, pinned data packages, options
   inmap/            pinned InMAP releases (Global InMAP by default)
+  clusters/         Slurm clusters InMAP's jobs can run on, with the resources per job
 docs/
   regions.md        regions, data packages, the run steps and their options, the preview app
   glossary.md       shared terms and their sources (BibTeX in glossary.bib)
   schemas/          the layout of every input APHIAM reads
   guide/            the user guide (draft), with the preview app's screens
   project/          authorship, data use
-  how-to/           task guides: releasing.md (how to update and release APHIAM)
+  how-to/           task guides: releasing.md (how to update and release APHIAM) and
+                    run_on_a_cluster.md (InMAP on Della: set up once, then make della)
   roadmap.md        the open work, in order
   decisions.csv     APHIAM's modeling and interface choices, decided or open
   app.md            the app (a preview, not in v1): what it is, how it is built, its screens
@@ -116,7 +124,10 @@ src/aphiam/
   app/              the local web app (`aphiam app`, a preview, not in v1), a front end
                     to the CLI. demo.py writes the synthetic example
   gcam/             reading GCAM XML and BaseX output
-  inmap/            installing and running InMAP
+  inmap/            installing and running InMAP, here or on a cluster (cluster.py writes
+                    and collects the cluster folder, remote.py sends, submits and fetches it)
+  correction/       bias-correction terms per InMAP cell and their evaluation (README.md:
+                    the method)
   health/           exposure, population, CRFs, deaths, report (README.md: the method)
   compare/          InMAP compared with monitor observations
   analysis/         sensitivity, uncertainty, comparison, decomposition (in development)
@@ -131,18 +142,28 @@ APHIAM 1.0 reads `aphiam/emissions-bundle/2`. `configs/regions/korea.yaml` pins 
 v1.0.1, nzk-airquality v0.3.1 and nzk-health v0.2.0. v1 is the command line (`aphiam`
 and its run steps). The app is a preview and not part of v1.
 
+The correct step bias-corrects InMAP's PM2.5 before the health step reads it (aphiam-M4).
+Korea's correction block is provisional until aphiam-M5, M6 and M7 are decided.
+
+InMAP's jobs can run on a Slurm cluster. `make run CLUSTER=folder` writes them as a folder,
+`make della` copies it to Della and submits it, `make della-status` shows how the tasks
+stand, and `make della-fetch` brings the outputs back and collects them
+([`docs/how-to/run_on_a_cluster.md`](docs/how-to/run_on_a_cluster.md)). This is built, and
+two of its rules are still open (aphiam-R6, aphiam-R7).
+
 Several features are listed but still in development. They are MACRO for the power sector,
-building InMAP forks from source, other InMAP data files, the cluster modes, the analyses,
-and the two non-CO2 outputs for GCAM modelers. Running one says so.
+building InMAP forks from source, other InMAP data files, the cluster submit mode, the
+analyses, and the two non-CO2 outputs for GCAM modelers. Running one says so.
 [`docs/roadmap.md`](docs/roadmap.md) lists what comes next, in order.
 
 ## Data use and privacy
 
 The MIT license in `LICENSE` covers APHIAM's own code and documentation. It does not cover
-the third-party material listed under Licenses or the data the region's packages download. Users must not redistribute those data. Each package documents
-its sources and terms. APHIAM collects nothing about its users and sends nothing anywhere
-except the downloads a user's own run asks for. Credentials in `.env` stay on the user's
-machine and go only to the data package that needs them. See
+the third-party material listed under Licenses or the data the region's packages download.
+Users must not redistribute those data. Each package documents its sources and terms.
+APHIAM collects nothing about its users and sends nothing anywhere except the downloads a
+user's own run asks for. Credentials in `.env` stay on the user's machine and go only to the
+data package that needs them. See
 [`docs/project/data_provenance.md`](docs/project/data_provenance.md).
 
 ## Licenses

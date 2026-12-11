@@ -41,5 +41,5 @@ Follow these conventions before considering any task complete:
   quote, and the old words it replaces. Use the same pull request that first uses the term.
   When that pull request is in another repository, open one here alongside it.
 - Work on a branch in its own git worktree, never in the main checkout, which another
-  session may be using. Worktrees go outside the repository, in the NZK folder's
-  `.worktrees/APHIAM-<branch>`, and are removed once their branch is merged.
+  session may be using. Put the worktree outside the repository, and remove it once its
+  branch is merged.

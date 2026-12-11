@@ -96,7 +96,7 @@ def test_scenarios_screen_lists_the_folder_and_keeps_the_selection(
     data = client.post("/api/scenarios", json={"selected": ["policy"], "reference": "ref"}).json()
     assert data["selected"] == ["policy"]
     run = client.get("/api/run").json()
-    assert run["scenario_count"] == 1 and run["year_count"] == 7
+    assert run["scenario_count"] == 1 and run["year_count"] == 17
     assert run["estimate"]["suggest_cluster"] and "hours" in run["estimate"]["text"]
     assert run["options"]["keep"]["default"] == ["activity", "emissions", "inmap"]
     assert run["options"]["population"]["baseline_warning"]

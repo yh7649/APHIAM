@@ -1,7 +1,8 @@
 """The health step: exposure, population, mortality and deaths for every scenario-year.
 
 For each InMAP simulation it averages PM2.5 over every admin unit of the health baseline
-(``exposure``), sizes each unit and age band from GCAM's population (``population``), takes
+(``exposure``), sizes each unit and age band from GCAM's population (``population``, which
+also joins the baseline's series to GCAM's past the baseline's last year), takes
 the baseline mortality rates, and applies every concentration-response function whose endpoint
 the baseline has (``crf``, ``impact``). Results are reported for each admin unit, for each
 parent level the baseline declares (a province, say), and for the whole region, and every
@@ -14,22 +15,38 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
 from aphiam.health import crf as crf_module
 from aphiam.health.baseline import HealthBaseline, pick_year
 from aphiam.health.crf import ConcentrationResponseFunction, load_crf
-from aphiam.health.exposure import CONCENTRATIONS, admin_exposure
+from aphiam.health.exposure import RAW_TOTAL, admin_exposure, concentration_columns
 from aphiam.health.impact import _age_band_lower_bound
-from aphiam.health.population import BASELINE_WARNING, DEFAULT_SOURCE, unit_population
+from aphiam.health.population import (
+    BASELINE_WARNING,
+    DEFAULT_SOURCE,
+    TAU_YEARS,
+    unit_population,
+)
 from aphiam.inmap.jobs import load_run_jobs
 from aphiam.inmap.outputs import read_output
+
+if TYPE_CHECKING:
+    from aphiam.correction.terms import CorrectionTerms
 
 PRIMARY_CRF_ID = crf_module.DEFAULT_CRF_ID
 DEATH_COLUMNS = ("deaths", "deaths_ci_low", "deaths_ci_high")
 ESTIMATES = {"deaths": "central", "deaths_ci_low": "lower", "deaths_ci_high": "upper"}
+# aphiam-M8 (correction-term-constant-to-2100): with a correction, the central deaths from
+# InMAP's own PM2.5 as well, so the report can show them beside the corrected ones.
+RAW_DEATHS = "deaths_raw"
+# aphiam-M4 (health-uses-bias-corrected-pm25)
+UNCORRECTED_WARNING = (
+    "the health step used raw InMAP PM2.5, not bias-corrected PM2.5: the region config has "
+    "no correction block (aphiam-M4), so these deaths only check that the steps connect"
+)
 
 
 class HealthStepError(RuntimeError):
@@ -84,12 +101,46 @@ def _complete_jobs(job_manifest: Path) -> tuple[list[dict[str, Any]], dict[str, 
     return jobs, manifest
 
 
-def unit_exposures(jobs: list[dict[str, Any]], baseline: HealthBaseline) -> pd.DataFrame:
-    frames = []
+def unit_exposures(
+    jobs: list[dict[str, Any]],
+    baseline: HealthBaseline,
+    correction: CorrectionTerms | None = None,
+) -> tuple[pd.DataFrame, dict[str, int]]:
+    """Admin unit concentrations of every simulation, and the cells set to zero in each.
+
+    With ``correction``, TotalPM25 is corrected per cell before it is averaged, and InMAP's
+    own value is averaged beside it as TotalPM25_raw.
+    """
+    frames, clamped = [], {}
     for job in jobs:
-        frame = admin_exposure(read_output(Path(job["output"])), baseline.units)
+        cells = read_output(Path(job["output"]))
+        if correction is not None:
+            cells, clamped[f"{job['scenario']} {job['year']}"] = correction.apply(cells)
+        frame = admin_exposure(cells, baseline.units)
         frames.append(frame.assign(scenario=str(job["scenario"]), year=int(job["year"])))
-    return pd.concat(frames, ignore_index=True)
+    return pd.concat(frames, ignore_index=True), clamped
+
+
+def correction_record(
+    correction: CorrectionTerms | None, clamped: dict[str, int]
+) -> dict[str, Any] | None:
+    """What the health manifest says about the correction it applied (None: no correction)."""
+    if correction is None:
+        return None
+    manifest = correction.manifest
+    target = manifest.get("target") or {}
+    base = manifest.get("base") or {}
+    return {
+        "status": manifest.get("status"),
+        "form": correction.form,
+        "target": {key: target.get(key) for key in ("kind", "product", "years")},
+        "base": {key: base.get(key) for key in ("kind", "scenario", "year", "path", "converged")},
+        "missing": manifest.get("missing"),
+        "counts": manifest.get("counts"),
+        "config_sha256": manifest.get("config_sha256"),
+        "cells_set_to_zero": clamped,
+        "decisions": manifest.get("decisions"),
+    }
 
 
 def _deaths(rows: pd.DataFrame, crf: ConcentrationResponseFunction) -> pd.DataFrame:
@@ -98,12 +149,20 @@ def _deaths(rows: pd.DataFrame, crf: ConcentrationResponseFunction) -> pd.DataFr
     if crf.valid_age_max is not None:
         eligible &= lower <= crf.valid_age_max
     rows = rows.loc[eligible].copy()
-    for column, estimate in ESTIMATES.items():
-        fraction = crf.apply(rows["TotalPM25"], age_band=rows["age_band"], estimate=estimate)
+    estimates = [(column, "TotalPM25", estimate) for column, estimate in ESTIMATES.items()]
+    if RAW_TOTAL in rows:
+        estimates.append((RAW_DEATHS, RAW_TOTAL, "central"))
+    for column, concentration, estimate in estimates:
+        fraction = crf.apply(rows[concentration], age_band=rows["age_band"], estimate=estimate)
         rows[column] = fraction * rows["rate_per_person"] * rows["population"]
     return rows.groupby(["scenario", "year", "admin_id"], as_index=False)[
-        list(DEATH_COLUMNS)
+        [column for column, _, _ in estimates]
     ].sum()
+
+
+def death_columns(frame: pd.DataFrame) -> list[str]:
+    """The death columns ``frame`` holds: the three estimates, and the raw central one if kept."""
+    return [column for column in (*DEATH_COLUMNS, RAW_DEATHS) if column in frame]
 
 
 def _levels(baseline: HealthBaseline) -> list[tuple[str, str | None, str | None]]:
@@ -161,12 +220,13 @@ def avoided(deaths: pd.DataFrame, reference: str) -> pd.DataFrame:
     Positive means fewer deaths than the reference.
     """
     keys = ["level", "area_id", "area_name", "crf_id", "year"]
-    base = deaths.loc[deaths["scenario"].eq(reference), [*keys, *DEATH_COLUMNS]]
+    columns = death_columns(deaths)
+    base = deaths.loc[deaths["scenario"].eq(reference), [*keys, *columns]]
     others = deaths.loc[~deaths["scenario"].eq(reference)]
     merged = others.merge(base, on=keys, suffixes=("", "_reference"))
     out = merged[[*keys, "scenario"]].copy()
     out.insert(out.columns.get_loc("scenario"), "reference", reference)
-    for column in DEATH_COLUMNS:
+    for column in columns:
         out[f"avoided_{column}"] = merged[f"{column}_reference"] - merged[column]
     return out
 
@@ -179,27 +239,44 @@ def run_health(
     *,
     reference: str,
     population_source: str = DEFAULT_SOURCE,
+    correction: CorrectionTerms | None = None,
 ) -> Path:
-    """Write the health step's tables and manifest to ``output_dir`` and return the manifest."""
+    """Write the health step's tables and manifest to ``output_dir`` and return the manifest.
+
+    ``correction`` holds the correct step's terms. Without it the step uses raw InMAP PM2.5
+    and its manifest warns (aphiam-M4).
+    """
     jobs, run_manifest = _complete_jobs(job_manifest)
-    exposures = unit_exposures(jobs, baseline)
+    exposures, clamped = unit_exposures(jobs, baseline, correction)
+    columns = concentration_columns(exposures)
     if reference not in set(exposures["scenario"]):
         raise HealthStepError(f"the reference scenario {reference!r} has no InMAP simulation")
-    gcam = gcam_population(activity_dir) if population_source == "gcam" else {}
+    gcam = gcam_population(activity_dir)
+    last_population_year = int(baseline.population["year"].max())
 
     rows, years_used = [], {}
     for (scenario, year), exposure in exposures.groupby(["scenario", "year"]):
-        total = gcam.get((scenario, year)) if population_source == "gcam" else None
+        totals = {y: value for (label, y), value in gcam.items() if label == scenario}
+        total = totals.get(year)
         if population_source == "gcam" and total is None:
             raise HealthStepError(
                 f"GCAM gives no population for {scenario} {year}; use the baseline population"
             )
-        population, population_year = unit_population(
-            baseline, year, source=population_source, gcam_total=total
-        )
+        try:
+            population, population_year = unit_population(
+                baseline, year, source=population_source, gcam=totals
+            )
+        except ValueError as error:
+            if year <= last_population_year:
+                raise
+            # aphiam-H7 (population-past-projections-follows-gcam)
+            raise HealthStepError(
+                f"{scenario} {year} comes after the health baseline's last population year "
+                f"({last_population_year}), so its population follows GCAM's: {error}"
+            ) from error
         mortality_year = pick_year(set(baseline.mortality["year"]), year)
         rates = baseline.mortality.loc[baseline.mortality["year"].eq(mortality_year)]
-        frame = population.merge(exposure[["admin_id", *CONCENTRATIONS]], on="admin_id")
+        frame = population.merge(exposure[["admin_id", *columns]], on="admin_id")
         rows.append(
             frame.merge(
                 rates[["admin_id", "age_band", "endpoint", "rate_per_person"]], how="left"
@@ -235,11 +312,11 @@ def run_health(
         baseline,
         ["scenario", "year"],
         [],
-        weighted=list(CONCENTRATIONS),
+        weighted=columns,
         weight="population",
     )
     death_table = by_level(
-        unit_deaths, baseline, ["crf_id", "scenario", "year"], list(DEATH_COLUMNS)
+        unit_deaths, baseline, ["crf_id", "scenario", "year"], death_columns(unit_deaths)
     )
     avoided_table = avoided(death_table, reference)
 
@@ -262,7 +339,15 @@ def run_health(
         "primary_crf_id": PRIMARY_CRF_ID,
         "levels": [level for level, _, _ in _levels(baseline)],
         "population_source": population_source,
-        "warnings": [BASELINE_WARNING] if population_source == "baseline" else [],
+        # aphiam-H7 (population-past-projections-follows-gcam)
+        "population_joined_to_gcam": (
+            {"after_year": last_population_year, "tau_years": TAU_YEARS}
+            if max(exposures["year"]) > last_population_year
+            else None
+        ),
+        "warnings": ([BASELINE_WARNING] if population_source == "baseline" else [])
+        + ([UNCORRECTED_WARNING] if correction is None else []),
+        "correction": correction_record(correction, clamped),
         "inmap_converged": iterations == 0,
         "inmap_note": (
             "InMAP ran to convergence."
@@ -278,6 +363,12 @@ def run_health(
         "concentration": (
             "In-region PM2.5 in each scenario (InMAP, from the region's own emissions), not "
             "total ambient PM2.5: deaths are those attributable to in-region PM2.5."
+            if correction is None
+            else f"Bias-corrected PM2.5 ({correction.form} correction toward "
+            f"{(correction.manifest.get('target') or {}).get('kind')} PM2.5, from the correct "
+            "step): TotalPM25 is corrected and TotalPM25_raw is InMAP's own. The components "
+            "are not corrected. deaths_raw and avoided_deaths_raw are the central estimates "
+            "from TotalPM25_raw (aphiam-M8)."
         ),
         "outputs": {name: path.name for name, path in paths.items()},
     }

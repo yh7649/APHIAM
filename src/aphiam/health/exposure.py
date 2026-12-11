@@ -28,7 +28,15 @@ import shapely
 from aphiam.inmap.outputs import COMPONENTS
 
 CONCENTRATIONS = ("TotalPM25", *COMPONENTS)
+# InMAP's own TotalPM25, kept beside the corrected one when the health step applies a
+# correction (aphiam-M4). The components are never corrected.
+RAW_TOTAL = "TotalPM25_raw"
 EQUAL_AREA = "EPSG:6933"
+
+
+def concentration_columns(cells: gpd.GeoDataFrame | pd.DataFrame) -> list[str]:
+    """The concentrations to average: TotalPM25, its components, and the raw total if kept."""
+    return [*CONCENTRATIONS, *([RAW_TOTAL] if RAW_TOTAL in cells else [])]
 
 
 def unit_pieces(cells: gpd.GeoDataFrame, units: gpd.GeoDataFrame) -> pd.DataFrame:
@@ -64,7 +72,7 @@ def admin_exposure(cells: gpd.GeoDataFrame, units: gpd.GeoDataFrame) -> pd.DataF
             "inmap_population": float(people.sum()),
             "cells": int(group["cell"].nunique()),
         }
-        for column in CONCENTRATIONS:
+        for column in concentration_columns(group):
             row[column] = float(np.average(group[column].to_numpy(), weights=weights))
         rows.append(row)
     return pd.DataFrame(rows)

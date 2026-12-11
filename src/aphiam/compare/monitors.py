@@ -160,7 +160,7 @@ def _located(rows: pd.DataFrame) -> pd.Series:
     )
 
 
-def _station_types(values: pd.Series) -> pd.Series:
+def station_type_labels(values: pd.Series) -> pd.Series:
     """Station types in lower case. A missing or blank one is ``unknown``, as the schema says."""
     labels = values.astype("string").str.strip().str.lower()
     return labels.mask(labels.eq("")).fillna("unknown")
@@ -203,7 +203,7 @@ def select_monitors(
     located = _located(rows)
     has_station_type = "station_type" in rows
     if has_station_type:
-        station_type = _station_types(rows["station_type"])
+        station_type = station_type_labels(rows["station_type"])
         type_excluded = station_type.isin(excluded_types).astype(bool)
         type_unknown = station_type.eq("unknown").astype(bool)
     else:
@@ -286,7 +286,7 @@ def coverage_counts(annual: pd.DataFrame) -> list[dict[str, Any]]:
             entry["by_admin_region"] = _ready_by(regions, located[ready])
         if "station_type" in rows:
             entry["by_station_type"] = _ready_by(
-                _station_types(rows.loc[ready, "station_type"]), located[ready]
+                station_type_labels(rows.loc[ready, "station_type"]), located[ready]
             )
         entries.append(entry)
     return entries
@@ -354,7 +354,7 @@ def monitor_grid_comparison(
     return comparison, grid
 
 
-def _idw_values(
+def idw_values(
     source_xy: np.ndarray,
     source_values: np.ndarray,
     target_xy: np.ndarray,
@@ -418,7 +418,7 @@ def interpolate_residuals(
         [monitor_points.geometry.x.to_numpy(), monitor_points.geometry.y.to_numpy()]
     )
     target_xy = np.column_stack([centroids.x.to_numpy(), centroids.y.to_numpy()])
-    estimates, spread, nearest_km, counts = _idw_values(
+    estimates, spread, nearest_km, counts = idw_values(
         source_xy,
         comparison["residual_ugm3"].to_numpy(dtype=float),
         target_xy,
@@ -458,7 +458,7 @@ def _leave_one_out_diagnostics(
     predicted = np.full(len(comparison), np.nan)
     for index in range(len(comparison)):
         mask = np.arange(len(comparison)) != index
-        estimate, _, _, _ = _idw_values(
+        estimate, _, _, _ = idw_values(
             xy[mask],
             residuals[mask],
             xy[index : index + 1],
@@ -508,7 +508,7 @@ def _by_station_type(comparison: pd.DataFrame) -> dict[str, dict[str, float | in
     """Residual statistics per station type. A missing station type is reported as unknown."""
     if "station_type" not in comparison:
         return None
-    labels = _station_types(comparison["station_type"]).fillna("unknown")
+    labels = station_type_labels(comparison["station_type"]).fillna("unknown")
     result = {}
     for label, bias in comparison["residual_ugm3"].astype(float).groupby(labels):
         result[str(label)] = {

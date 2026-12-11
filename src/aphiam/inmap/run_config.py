@@ -18,7 +18,16 @@ def _toml_string(value: object) -> str:
     return json.dumps(str(value), ensure_ascii=False)
 
 
-def write_config(
+def write_config(*, config_path: Path, output_path: Path, **settings: Any) -> Path:
+    """Write a Global InMAP v1.9.6 config for mixed point and grid emissions."""
+    content = config_text(output_path=output_path, **settings)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text(content, encoding="utf-8")
+    return config_path
+
+
+def config_text(
     *,
     scenario: str,
     year: int,
@@ -28,12 +37,12 @@ def write_config(
     population_file: Path,
     mortality_rate_file: Path,
     output_path: Path,
-    config_path: Path,
     num_iterations: int = 0,
     supplemental_inputs: Sequence[Mapping[str, Any]] = (),
     emission_units: str = "kg/year",
-) -> Path:
-    """Write a Global InMAP v1.9.6 config for mixed point and grid emissions."""
+) -> str:
+    """The config's text. Paths are written as given, so a cluster folder can write
+    placeholders the job fills in on the cluster (inmap/cluster.py)."""
     if num_iterations < 0:
         raise ValueError("InMAP num_iterations must be zero or positive.")
     shapefiles = [Path(inventory_path)]
@@ -78,9 +87,7 @@ COARDSYear = {next(iter(coards_years))}
 InputSR = "+proj=longlat"
 """
 
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    config_path.parent.mkdir(parents=True, exist_ok=True)
-    content = f"""# Generated for {_safe_label(scenario)} {year}; Global InMAP only.
+    return f"""# Generated for {_safe_label(scenario)} {year}; Global InMAP only.
 static = true
 NumIterations = {num_iterations}
 InMAPData = {_toml_string(inmap_data)}
@@ -126,5 +133,3 @@ MortalityRateFile = {_toml_string(mortality_rate_file)}
 # APHIAM calculates health impacts from the region's health baseline.
 [VarGrid.MortalityRateColumns]
 """
-    config_path.write_text(content, encoding="utf-8")
-    return config_path

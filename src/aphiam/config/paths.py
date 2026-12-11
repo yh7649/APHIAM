@@ -4,10 +4,12 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
-# Region configs (each region's GCAM name and data packages) and InMAP versions.
+# Region configs (each region's GCAM name and data packages), InMAP versions, and the
+# clusters InMAP's jobs can run on.
 CONFIGS_DIR = PROJECT_ROOT / "configs"
 REGIONS_CONFIG_DIR = CONFIGS_DIR / "regions"
 INMAP_CONFIG_DIR = CONFIGS_DIR / "inmap"
+CLUSTER_CONFIG_DIR = CONFIGS_DIR / "clusters"
 
 # The folder users drop GCAM scenarios into.
 SCENARIOS_DIR = PROJECT_ROOT / "scenarios"

@@ -71,9 +71,9 @@ and whether InMAP is installed:
   needs a key you have not set, `aphiam run` asks for it in the terminal, or stops and says
   how to add it.
 
-Below that are the **steps** of the run (GCAM output → emissions → InMAP → health →
-comparison with monitors → report). Each shows the data package, method, or both that fill
-it, its version, and the alternatives (grayed out where in development).
+Below that are the **steps** of the run (GCAM output → emissions → InMAP → correction →
+health → comparison with monitors → report). Each shows the data package, method, or both
+that fill it, its version, and the alternatives (grayed out where in development).
 
 ## 3. A first run with Korea
 
@@ -84,7 +84,8 @@ label. Name the reference scenario `ref.xml`, or name another with `--reference`
 ![The Scenarios screen](screenshots/scenarios.png)
 
 Then run every step with `.venv/bin/aphiam run all --region korea`, or the steps one by one
-with `aphiam run <step>` (`activity`, `emissions`, `inmap`, `health`, `compare`, `report`).
+with `aphiam run <step>` (`activity`, `emissions`, `inmap`, `correct`, `health`, `compare`,
+`report`).
 `aphiam scenarios` lists the scenarios and the label each will carry. In the preview app the
 Run screen has one button per step, each showing the exact command it will run.
 
@@ -123,11 +124,14 @@ same choices on its screens.
 
 ## 5. Running on a cluster
 
-APHIAM never drives a cluster over SSH. Two modes are planned and in development
-(`aphiam run inmap --cluster`). In one, APHIAM installed on the cluster submits one job per
-scenario-year. In the other, APHIAM writes a ready-to-submit folder and imports the results.
-Until then, install APHIAM on the cluster and run `aphiam run inmap --workers N` there. The
-command history and the run folder are the same.
+`aphiam run inmap --cluster folder` writes the InMAP jobs as a folder: their inputs,
+configs and a Slurm job array. `make della` copies it to the cluster and submits it,
+`make della-status` shows how the tasks stand, and `make della-fetch` copies the outputs back
+and runs `aphiam cluster collect` on them. The run then continues with the steps after InMAP
+(correct, health, compare, report). The app does none of this over SSH.
+[`../how-to/run_on_a_cluster.md`](../how-to/run_on_a_cluster.md)
+gives every command for Princeton's Della. A second mode, where APHIAM on the cluster
+submits the jobs itself, is in development.
 
 ## 6. Reading the outputs
 

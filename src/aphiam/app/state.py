@@ -521,6 +521,7 @@ def run_outputs(run_dir: Path) -> dict[str, Any]:
         "activity": (run_dir / "activity" / "manifest.json").is_file(),
         "emissions": (run_dir / "emissions" / "manifest.json").is_file(),
         "inmap": bool(summary.get("all_complete")),
+        "correct": (run_dir / "correction" / "manifest.json").is_file(),
         "health": (run_dir / "health" / "manifest.json").is_file(),
         "compare": (run_dir / "compare" / "manifest.json").is_file(),
         "report": (run_dir / "figures" / "avoided_deaths.png").is_file(),
@@ -594,9 +595,9 @@ def run_screen(
         },
         "features": development.listed("run"),
         "cluster_note": (
-            "The app never drives a cluster. Planned: APHIAM on the cluster submits the "
-            "jobs, or APHIAM writes a ready-to-submit folder. The cluster modes are in "
-            "development."
+            "The app never drives a cluster. `aphiam run inmap --cluster folder` writes the "
+            "InMAP jobs as a folder, `make della` copies it to the cluster and submits it, and "
+            "`make della-fetch` brings the outputs back (docs/how-to/run_on_a_cluster.md)."
         ),
     }
 
@@ -713,6 +714,7 @@ def results(region: providers.Region, info: RegionInfo, run_dir: Path) -> dict[s
         else (build_methods(run_dir, region)["markdown"] if record else "")
     )
     comparison = _csv_records(run_dir / "compare" / "monitor_model_comparison.csv")
+    correction = _read_json(run_dir / "correction" / "manifest.json") or {}
     return {
         "region": info.to_dict(),
         "run_dir": _portable(run_dir),
@@ -731,6 +733,10 @@ def results(region: providers.Region, info: RegionInfo, run_dir: Path) -> dict[s
         "compare": {
             "manifest": compare_manifest,
             "comparison": comparison[:500],
+        },
+        "correction": {
+            "manifest": correction,
+            "evaluation": _csv_records(run_dir / "correction" / "evaluation.csv"),
         },
         "record": record,
         "methods": methods,

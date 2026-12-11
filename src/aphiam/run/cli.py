@@ -9,8 +9,14 @@
     aphiam scenarios                list the scenarios dropped into scenarios/
     aphiam scenarios add <path>     copy a GCAM file or BaseX folder in (--link to link)
     aphiam scenarios remove <name>  clear one (--all for every one, --yes to delete copies)
-    aphiam run all                  activity → emissions → InMAP → health → compare → report
+    aphiam run all                  activity → emissions → InMAP → correct → health → compare
+                                    → report
     aphiam run health               one step (see ``aphiam run --help`` for options)
+    aphiam run inmap --cluster folder   write InMAP's jobs as a folder for a Slurm cluster
+    aphiam cluster collect <folder>  check a cluster folder's outputs and bring them into the run
+    aphiam cluster setup            check the cluster (CLUSTER_LOGIN, CLUSTER_ROOT in .env)
+    aphiam cluster run [<folder>]   copy the newest (or named) cluster folder over and submit it
+    aphiam cluster status           how each task stands (also send, submit, fetch)
     aphiam methods                  the methods paragraph and bibliography of a finished run
     aphiam analysis sensitivity     analyses on a finished run (in development)
     aphiam check-package DIR        check a data package's output against its schema
@@ -40,7 +46,15 @@ from aphiam.config.paths import SCENARIO_RUNS_DIR, SCENARIOS_DIR
 from aphiam.health.population import SOURCES as POPULATION_SOURCES
 from aphiam.run import credentials, history, providers
 from aphiam.run.development import InDevelopment
-from aphiam.run.steps import CLUSTER_MODES, INTERMEDIATE, STEPS, RunOptions, parse_keep, run_steps
+from aphiam.run.steps import (
+    AFTER_INMAP,
+    CLUSTER_MODES,
+    INTERMEDIATE,
+    STEPS,
+    RunOptions,
+    parse_keep,
+    run_steps,
+)
 
 
 def _region_argument(parser: argparse.ArgumentParser) -> None:
@@ -148,8 +162,59 @@ def build_parser() -> argparse.ArgumentParser:
         "(default: all; name fewer to delete the rest); the results always stay",
     )
     run.add_argument(
-        "--cluster", choices=CLUSTER_MODES, help="run InMAP on a cluster (in development)"
+        "--cluster",
+        choices=CLUSTER_MODES,
+        help="folder: write InMAP's jobs as a folder to submit on a Slurm cluster "
+        "(docs/how-to/run_on_a_cluster.md); submit is in development",
     )
+    run.add_argument(
+        "--cluster-config",
+        default="della",
+        help="configs/clusters/<name>.yaml: the cluster and the resources per job",
+    )
+
+    cluster = commands.add_parser(
+        "cluster", help="the InMAP jobs of a cluster folder (--cluster folder)"
+    )
+    cluster_actions = cluster.add_subparsers(dest="cluster_action", required=True)
+    collect = cluster_actions.add_parser(
+        "collect", help="check every task's output and log, then place them in the run"
+    )
+    collect.add_argument("folder", type=Path, help="the cluster folder, copied back")
+    collect.add_argument("--run-dir", type=Path, help="default: the run the folder was written in")
+    setup = cluster_actions.add_parser(
+        "setup",
+        help="check the login and, on the cluster, Python, APHIAM and InMAP, and print the fixes",
+    )
+    setup.add_argument("--cluster-config", default="della", help="configs/clusters/<name>.yaml")
+    setup.add_argument("--dry-run", action="store_true", help="print the commands, run none")
+    remote_help = {
+        "send": "copy a cluster folder to the cluster (rsync)",
+        "submit": "submit a cluster folder's job array there (sbatch) and record the job ID",
+        "run": "send, then submit: the usual way to start a cluster run",
+        "status": "how each task of a submitted folder stands (squeue, sacct)",
+        "fetch": "copy a cluster folder's outputs back (rsync), then collect them",
+    }
+    for name, text in remote_help.items():
+        action = cluster_actions.add_parser(name, help=text)
+        action.add_argument(
+            "folder",
+            type=Path,
+            nargs="?",
+            help="the cluster folder (default: the newest in the run's inmap/cluster/)",
+        )
+        _region_argument(action)
+        action.add_argument("--run-dir", type=Path, help="default results/runs/aphiam/<region>")
+        action.add_argument("--dry-run", action="store_true", help="print the commands, run none")
+        if name in {"submit", "run"}:
+            action.add_argument(
+                "--tasks", help="only these array tasks, such as 3,7 (to run failed ones again)"
+            )
+    task = cluster_actions.add_parser(
+        "task", help="run one task of a cluster folder (the job array's script calls this)"
+    )
+    task.add_argument("folder", type=Path)
+    task.add_argument("index", type=int, help="the array task ID")
 
     methods = commands.add_parser(
         "methods", help="the methods paragraph and bibliography of a finished run"
@@ -241,9 +306,135 @@ def _run(args: argparse.Namespace, region: providers.Region) -> None:
         rebuild_data=args.rebuild_data,
         keep=parse_keep(args.keep),
         cluster=args.cluster,
+        cluster_config=args.cluster_config,
     )
     steps = STEPS if args.step == "all" else (args.step,)
     run_steps(region, steps, options)
+
+
+def _print_collected(result: dict) -> None:
+    print(
+        f"collected {result['jobs']} InMAP simulations of {result['run_id']} into "
+        f"{result['run_dir']}"
+    )
+    if result["replaced"]:
+        print(f"replaced the earlier InMAP outputs of {', '.join(result['replaced'])}")
+    for warning in result["warnings"]:
+        print(f"warning: {warning}")
+    options = f"--region {result['region']} --run-dir {result['run_dir']}"
+    later = ", then ".join(f"`aphiam run {step} {options}`" for step in AFTER_INMAP)
+    print(
+        f"next: {later}. The correct step needs the files its region's correction block "
+        "names, and is skipped for a region without one."
+    )
+
+
+def _shown(path: Path) -> str:
+    """A path as the user typed it from the checkout: relative when it can be."""
+    with contextlib.suppress(ValueError):
+        return str(path.resolve().relative_to(Path.cwd().resolve()))
+    return str(path)
+
+
+def _parse_tasks(text: str | None) -> list[int] | None:
+    if text is None:
+        return None
+    try:
+        return [int(part) for part in text.split(",") if part.strip()]
+    except ValueError:
+        raise ValueError(
+            f"--tasks takes task numbers separated by commas, such as 3,7, not {text!r}"
+        )
+
+
+def _print_status(rows: list[dict], folder: str) -> None:
+    print(f"{'task':>4}  {'scenario':<16} {'year':<5} {'job':<10} state")
+    for row in rows:
+        state = (
+            row["group"]
+            if row["group"] == row["state"].lower()
+            else (f"{row['group']} ({row['state']})")
+        )
+        print(
+            f"{row['task']:>4}  {row['scenario']:<16} {row['year']:<5} "
+            f"{row['job_id'] or '-':<10} {state}"
+        )
+    counts: dict[str, list[int]] = {}
+    for row in rows:
+        counts.setdefault(row["group"], []).append(row["task"])
+    print(", ".join(f"{len(tasks)} {group}" for group, tasks in counts.items()))
+    failed = counts.get("failed", []) + counts.get("not submitted", [])
+    if failed:
+        tasks = ",".join(map(str, sorted(failed)))
+        print(
+            f"next: see {folder}/logs/ once fetched, then run them again with "
+            f"`make della FOLDER={folder} TASKS={tasks}`"
+        )
+    elif set(counts) == {"done"}:
+        print(
+            f"next: `make della-fetch FOLDER={folder}` copies the outputs back and collects them"
+        )
+    else:
+        print("next: check again later. Each task takes hours.")
+
+
+def _remote(args: argparse.Namespace) -> None:
+    from aphiam.inmap import cluster, remote
+
+    settings = remote.read_settings()
+    if args.cluster_action == "setup":
+        if not remote.setup(settings, args.cluster_config, dry_run=args.dry_run):
+            raise SystemExit(1)
+        return
+    folder = args.folder
+    if folder is None:
+        run_dir = args.run_dir or SCENARIO_RUNS_DIR / providers.load_region(args.region).name
+        folder = remote.latest_folder(run_dir)
+        print(f"the newest cluster folder: {_shown(folder)}")
+    spot = remote.target(folder, settings)
+    shown = _shown(spot.folder)
+    action, dry = args.cluster_action, args.dry_run
+    tasks = _parse_tasks(args.tasks) if action in {"submit", "run"} else None
+    if action in {"submit", "run"}:
+        remote.check_new_submission(spot, tasks)
+    if action in {"send", "run"}:
+        remote.send(spot, dry_run=dry)
+        if not dry:
+            print(f"sent {shown} to {settings.login}:{spot.remote}")
+    if action in {"submit", "run"}:
+        job = remote.submit(spot, tasks, dry_run=dry)
+        if job:
+            print(f"submitted job {job} ({len(spot.manifest['jobs'])} tasks in the folder)")
+            print(
+                f"next: `make della-status FOLDER={shown}` (or `aphiam cluster status {shown}`) "
+                f"to watch it, then `make della-fetch FOLDER={shown}` once every task is done"
+            )
+    if action == "status":
+        rows = remote.status(spot, dry_run=dry)
+        if rows is not None:
+            _print_status(rows, shown)
+    if action == "fetch":
+        remote.fetch(spot, dry_run=dry)
+        if dry:
+            print(f"then: aphiam cluster collect {shown}")
+            return
+        _print_collected(cluster.collect(spot.folder, args.run_dir))
+
+
+def _cluster(args: argparse.Namespace) -> None:
+    from aphiam.inmap import cluster
+
+    if args.cluster_action == "task":
+        state = cluster.run_task(args.folder, args.index)
+        print(
+            f"{state['scenario']} {state['year']}: {state['status']}, "
+            f"{state['validated_output_cells']} cells, last logged iteration "
+            f"{state['cluster'].get('last_logged_iteration')}"
+        )
+    elif args.cluster_action == "collect":
+        _print_collected(cluster.collect(args.folder, args.run_dir))
+    else:
+        _remote(args)
 
 
 def _dispatch(args: argparse.Namespace) -> None:
@@ -283,6 +474,8 @@ def _dispatch(args: argparse.Namespace) -> None:
             print_report(report)
         if not report["ok"]:
             raise SystemExit(1)
+    elif args.command == "cluster":
+        _cluster(args)
     elif args.command == "demo":
         from aphiam.app.demo import write_example
 

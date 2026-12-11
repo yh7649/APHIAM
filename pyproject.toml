@@ -39,8 +39,13 @@ app = [
     "starlette==1.10.0",
     "uvicorn==0.54.0",
 ]
+# The correct step's satellite files (NetCDF), read with GDAL through rasterio.
+correction = [
+    "rasterio==1.4.3",
+]
 dev = [
     "aphiam[app]",
+    "aphiam[correction]",
     "httpx==0.28.1",
     "pytest==9.0.3",
     "ruff==0.15.16",

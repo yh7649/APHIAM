@@ -247,3 +247,20 @@ def test_the_emissions_command_gets_the_activity_years(tmp_path: Path, monkeypat
     command = resolve_command(provider, {**seen, "output_dir": "out"})
     assert command[-3:] == ["--years", "2021", "2030"]
     assert command[command.index("--activity") + 1] == str(folder)
+
+
+def test_a_scenario_short_of_the_listed_years_stops_before_the_emissions(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """aphiam-R5: gcam.years runs to 2100, and a scenario that ends sooner stops the run."""
+    folder = tmp_path / "activity"
+    folder.mkdir()
+    scenarios = [
+        {"label": "ref", "years_missing": []},
+        {"label": "nz", "years_missing": [2095, 2100]},
+    ]
+    manifest = {"years": [2021, 2090, 2095, 2100], "scenarios": scenarios}
+    (folder / "manifest.json").write_text(json.dumps(manifest), "utf-8")
+    monkeypatch.setattr(run, "run", lambda *args, **kwargs: pytest.fail("the package ran"))
+    with pytest.raises(ProviderError, match=r"nz lacks \[2095, 2100\]"):
+        run.emissions(_region(tmp_path), run.RunOptions(run_dir=tmp_path))

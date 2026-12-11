@@ -22,11 +22,8 @@ FEATURES = {
     ),
     "inmap_data": "Choosing other InMAP model data files than the pinned release's",
     "cluster_submit": (
-        "Cluster mode 1: APHIAM installed on the cluster submits one job per scenario-year"
-    ),
-    "cluster_folder": (
-        "Cluster mode 2: APHIAM writes a ready-to-submit folder (inputs and job script) "
-        "and imports the results"
+        "Cluster submit mode: APHIAM installed on the cluster submits the jobs itself "
+        "(--cluster folder already writes a folder to submit)"
     ),
     "sensitivity": "Sensitivity analysis across emissions, exposure and health assumptions",
     "uncertainty": (
@@ -54,7 +51,6 @@ PLACES = {
     "inmap_fork": ("setup", "configs/inmap/<fork>.yaml with build_from:"),
     "inmap_data": ("setup", "configs/inmap/<name>.yaml with other model_data_* keys"),
     "cluster_submit": ("run", "aphiam run inmap --cluster submit"),
-    "cluster_folder": ("run", "aphiam run inmap --cluster folder"),
     "sensitivity": ("analysis", "aphiam analysis sensitivity"),
     "uncertainty": ("analysis", "aphiam analysis uncertainty"),
     "comparison": ("analysis", "aphiam analysis comparison"),

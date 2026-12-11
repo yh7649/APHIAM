@@ -68,3 +68,60 @@ def test_methods_write_a_bibtex_file_beside_methods_md(tmp_path: Path) -> None:
     bib = (tmp_path / "run" / "references.bib").read_text()
     assert "@misc{hong" in bib and "@article{tessum2017inmap," in bib
     assert result["bibliography"][0].startswith("Hong, Y. APHIAM")
+
+
+def test_methods_say_which_correction_the_health_step_used(tmp_path: Path) -> None:
+    import json
+
+    from aphiam.run.methods import build_methods
+
+    health = tmp_path / "health"
+    health.mkdir()
+    correction = {
+        "status": "provisional",
+        "form": "additive",
+        "target": {"kind": "satellite", "product": "WashU V6.GL.02.04", "years": [2019, 2023]},
+        "base": {"kind": "run", "scenario": "ref", "year": 2021},
+        "counts": {"corrected": 120, "no_target": 3},
+        "cells_set_to_zero": {"ref 2021": 0, "nz 2050": 2},
+    }
+    (health / "manifest.json").write_text(json.dumps({"correction": correction}))
+    paragraph = build_methods(tmp_path)["paragraph"]
+    assert (
+        "a per-cell offset, the 2019-2023 mean WashU V6.GL.02.04 minus this run's InMAP "
+        "simulation of ref 2021" in paragraph
+    )
+    assert "120 cells were corrected, 3 kept their raw value" in paragraph
+    assert "2 cell values below zero were set to zero" in paragraph
+    assert "provisional" in paragraph
+    correction["counts"] |= {"nearest": 5, "no_base": 1, "base_not_positive": 2}
+    (health / "manifest.json").write_text(json.dumps({"correction": correction}))
+    paragraph = build_methods(tmp_path)["paragraph"]
+    assert (
+        "120 cells were corrected, 5 of them with the nearest corrected cell's term" in paragraph
+    )
+    assert "1 kept their raw value for want of a base value" in paragraph
+    assert "2 kept their raw value because their base PM2.5 was not above zero" in paragraph
+    (health / "manifest.json").write_text(json.dumps({"correction": None}))
+    assert "raw InMAP PM2.5, without bias correction" in build_methods(tmp_path)["paragraph"]
+
+
+def test_methods_say_when_population_was_joined_to_gcam(tmp_path: Path) -> None:
+    import json
+
+    from aphiam.run.methods import build_methods
+
+    health = tmp_path / "health"
+    health.mkdir()
+    manifest = {"health_baseline": {"admin_units": 2, "admin_level": "district"}}
+    (health / "manifest.json").write_text(json.dumps(manifest))
+    assert "time constant" not in build_methods(tmp_path)["paragraph"]
+    joined = {"after_year": 2042, "tau_years": 10.0}
+    (health / "manifest.json").write_text(
+        json.dumps(manifest | {"population_joined_to_gcam": joined})
+    )
+    assert (
+        "After 2042, the health baseline's last population year, each unit and age band "
+        "started from its own value and growth and moved to GCAM's population growth with a "
+        "time constant of 10 years" in build_methods(tmp_path)["paragraph"]
+    )

@@ -38,7 +38,7 @@ Either way, rerun the Korea example and say what changed in the release notes.
 1. The working tree is clean and on `main`, with every feature branch merged.
 2. `make check` passes.
 3. A Korea run completes end to end (`aphiam run all`), or, while full runs take too long,
-   `health`, `compare` and `report` on saved InMAP outputs.
+   `correct`, `health`, `compare` and `report` on saved InMAP outputs.
 4. Schemas: if a schema changed, its version and `docs/schemas/` say so, and the region
    packages write the new version.
 5. In-development features (`src/aphiam/run/development.py`) still say so, and anything built

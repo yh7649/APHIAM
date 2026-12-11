@@ -12,6 +12,11 @@ anyone who builds a region's data in these layouts can run APHIAM for that regio
 | [`aphiam/health-baseline/1`](health-baseline.md) | the region's **health** package | admin units, population and baseline mortality rates |
 | [`aphiam/airquality-obs/2`](airquality-obs.md) | the region's **air quality** package (optional) | annual means at monitoring stations, to compare InMAP with |
 
+The correct step's inputs are not written by a data package. The user supplies satellite
+files, or a table already averaged onto InMAP cells, and
+[`src/aphiam/correction/README.md`](../../src/aphiam/correction/README.md) gives their layouts
+and the step's outputs.
+
 ## Building a region
 
 1. Write one package per role (emissions, health, and optionally air quality), each a pip-

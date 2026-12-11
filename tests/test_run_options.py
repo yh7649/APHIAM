@@ -46,9 +46,9 @@ def test_estimate_scales_with_scenario_years_and_suggests_a_cluster() -> None:
     assert run.estimate(16, workers=4)["minutes"] == 120
 
 
-def test_cluster_modes_are_offered_but_in_development(tmp_path: Path) -> None:
-    with pytest.raises(SystemExit, match="in development: Cluster mode 2"):
-        cli.main(["run", "inmap", "--cluster", "folder", "--run-dir", str(tmp_path)])
+def test_cluster_submit_mode_is_offered_but_in_development(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit, match="in development: Cluster submit mode"):
+        cli.main(["run", "inmap", "--cluster", "submit", "--run-dir", str(tmp_path)])
 
 
 def test_newer_inmap_check_works_offline(tmp_path: Path) -> None:
@@ -106,6 +106,7 @@ def test_the_health_step_warns_when_inmap_did_not_converge(
         return path
 
     monkeypatch.setattr(run, "require_reference", lambda *args: None)
+    monkeypatch.setattr(run, "correction_terms", lambda *args: None)
     monkeypatch.setattr(run, "fixed_data", lambda *args, **kwargs: tmp_path)
     monkeypatch.setattr(baseline, "load_baseline", lambda *args: None)
     for converged in (False, True):

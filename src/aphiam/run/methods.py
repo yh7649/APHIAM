@@ -202,6 +202,48 @@ def _comparison_sentence(comparison: dict[str, Any]) -> str:
     )
 
 
+# aphiam-M4 (health-uses-bias-corrected-pm25)
+def _correction_sentence(correction: dict[str, Any] | None) -> str:
+    """Which bias correction the health step used, or that it used raw InMAP PM2.5."""
+    if not correction:
+        return (
+            "The health step used raw InMAP PM2.5, without bias correction. Concentrations are "
+            "in-region PM2.5, not total ambient PM2.5. For log-linear CRFs the attributable "
+            "deaths do not depend on the rest of the PM2.5."
+        )
+    target = correction.get("target") or {}
+    base = correction.get("base") or {}
+    counts = correction.get("counts") or {}
+    years = [int(year) for year in target.get("years") or []]
+    span = f"{years[0]}-{years[-1]} mean " if len(years) > 1 else (f"{years[0]} " if years else "")
+    what = target.get("product") or f"{target.get('kind', 'target')} PM2.5"
+    if base.get("kind") == "run":
+        against = f"this run's InMAP simulation of {base.get('scenario')} {base.get('year')}"
+    else:
+        against = "an external InMAP simulation"
+    if correction.get("form") == "ratio":
+        how = f"multiplied by a per-cell ratio, the {span}{what} over {against}"
+    else:
+        how = f"given a per-cell offset, the {span}{what} minus {against}"
+    clamped = sum((correction.get("cells_set_to_zero") or {}).values())
+    parts = [f"{counts.get('corrected', 0)} cells were corrected"]
+    if counts.get("nearest"):
+        parts.append(f"{counts['nearest']} of them with the nearest corrected cell's term")
+    for key, why in (
+        ("no_target", "for want of a target value"),
+        ("no_base", "for want of a base value"),
+        ("base_not_positive", "because their base PM2.5 was not above zero"),
+    ):
+        if counts.get(key) or key == "no_target":
+            parts.append(f"{counts.get(key, 0)} kept their raw value {why}")
+    parts.append(f"{clamped} cell values below zero were set to zero")
+    listed = ", ".join(parts[:-1]) + f", and {parts[-1]}"
+    sentence = f"Before the health step, every scenario's InMAP PM2.5 was {how}. {listed}."
+    if correction.get("status") != "decided":
+        sentence += " These correction settings are provisional."
+    return sentence
+
+
 def build_methods(run_dir: Path, region: Region | None = None) -> dict[str, Any]:
     """The paragraph, the bibliography and what they were built from."""
     record = _read_json(run_dir / "run_record.json")
@@ -266,10 +308,8 @@ def build_methods(run_dir: Path, region: Region | None = None) -> dict[str, Any]
     compared = _comparison_sentence(comparison) if comparison else ""
     if compared:
         sentences.append(compared)
-    sentences.append(
-        "Concentrations are in-region PM2.5, not total ambient PM2.5; for log-linear CRFs the "
-        "attributable deaths do not depend on the rest of the PM2.5."
-    )
+    if health:
+        sentences.append(_correction_sentence(health.get("correction")))
     if baseline:
         sentences.append(
             f"Concentrations were averaged over the people in each of the "
@@ -284,6 +324,14 @@ def build_methods(run_dir: Path, region: Region | None = None) -> dict[str, Any]
             )
             + "."
         )
+        joined = health.get("population_joined_to_gcam")
+        if joined:
+            sentences.append(
+                f"After {joined['after_year']}, the health baseline's last population year, "
+                "each unit and age band started from its own value and growth and moved to "
+                f"GCAM's population growth with a time constant of {joined['tau_years']:g} "
+                "years, scaled to a national total that converges to GCAM's."
+            )
         sentences.append(
             "Baseline mortality rates for future model years are held at the latest year the "
             "health baseline has."

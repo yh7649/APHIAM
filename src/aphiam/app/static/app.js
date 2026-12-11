@@ -280,9 +280,9 @@
   function cmdLine(argv) { return `<span class="cmd">aphiam ${esc(argv.join(" "))}</span>`; }
   function regionArg(data) { return data.region_argument ? ["--region", data.region_argument] : []; }
   function syntheticNote(data) {
-    /* The banner at the top already says so on every screen; this marks the data itself. */
+    /* The banner at the top already says so on every screen. This marks the data itself. */
     return (data.synthetic || (data.region && data.region.synthetic)) ?
-      `<div class="callout warn"><strong>Synthetic data.</strong> These numbers were made up to try the app; they are not results.</div>` : "";
+      `<div class="callout warn"><strong>Synthetic data.</strong> These numbers were made up to try the app. They are not results.</div>` : "";
   }
 
   // ---- Setup
@@ -347,7 +347,7 @@
       </div>
       <div class="card">
         <h2>The steps of this run</h2>
-        <p class="muted small">GCAM output → emissions → InMAP → health → comparison with monitors → report. Data packages are per region; methods work in any region. Grayed alternatives are in development.</p>
+        <p class="muted small">GCAM output → emissions → InMAP → correction → health → comparison with monitors → report. Data packages are per region, and methods work in any region. Grayed alternatives are in development.</p>
         <div class="chain">${chain}</div>
       </div>`;
   };
@@ -389,10 +389,10 @@
           <button class="btn primary" id="choose-file">Choose a GCAM file…</button>
           <button class="btn primary" id="choose-folder">Choose a BaseX database folder…</button>
         </div>
-        <p class="muted small">Opens Finder. APHIAM reads what you choose where it is; nothing is copied.</p>
+        <p class="muted small">Opens Finder. APHIAM reads what you choose where it is. Nothing is copied.</p>
         <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="Drop GCAM files or database folders here">
           <strong>Or drop GCAM files or BaseX database folders here.</strong><br>
-          <span class="muted small">APHIAM keeps its own copy, which you can clear later; your original stays where it is.</span>
+          <span class="muted small">APHIAM keeps its own copy, which you can clear later. Your original stays where it is.</span>
         </div>
         <div id="drop-status" class="muted small" aria-live="polite"></div>
         <details><summary class="small">Add by typing a path</summary>
@@ -467,7 +467,7 @@
         if (!response.ok) throw new Error(answer.error || response.statusText);
         folder = answer.folder; sent += f.file.size;
       }
-      status.textContent = "Copied; adding to APHIAM…";
+      status.textContent = "Copied, now adding to APHIAM…";
       const job = await runArgv(["scenarios", "add", ...tops.map((top) => folder + "/" + top), "--move", "--scenarios-dir", scenariosDir]);
       if (job) await waitJob(job.id);
     } catch (error) {
@@ -478,7 +478,7 @@
       state.cache = {}; render();
     }
   }
-  // A file dropped anywhere else would make the browser open it; only the drop zone takes files.
+  // A file dropped anywhere else would make the browser open it. Only the drop zone takes files.
   ["dragover", "drop"].forEach((type) => window.addEventListener(type, (event) => {
     if (!event.target.closest || !event.target.closest("#drop-zone")) event.preventDefault();
   }));
@@ -607,7 +607,7 @@
       <div class="card">
         <h2>Steps</h2>
         <div class="steps">${stepCards}</div>
-        <p class="muted small">The command runs in the log below; it survives a page reload, and Cancel stops it.</p>
+        <p class="muted small">The command runs in the log below. It survives a page reload, and Cancel stops it.</p>
       </div>`;
   };
   function readRunForm() {
@@ -658,8 +658,8 @@
   }
 
   // ---- Results
-  const RESULT_STEPS = { activity: "Activity", emissions: "Emissions", inmap: "InMAP", health: "Health", compare: "Compare", report: "Report" };
-  const NEEDS = { emissions: "activity", inmap: "emissions", health: "InMAP", compare: "InMAP", report: "health" };
+  const RESULT_STEPS = { activity: "Activity", emissions: "Emissions", inmap: "InMAP", correct: "Correction", health: "Health", compare: "Compare", report: "Report" };
+  const NEEDS = { emissions: "activity", inmap: "emissions", correct: "InMAP", health: "InMAP", compare: "InMAP", report: "health" };
   const resultsForm = { step: "", crf: "", level: "", year: "", scenario: "", table: "avoided", actScenario: "", actType: "", emPart: "total_kt" };
   // Numbers of any size, readable: 3 significant digits, thousands separated.
   const num = (v) => (v == null || Number.isNaN(Number(v))) ? "" :
@@ -711,7 +711,7 @@
           <label class="field"><span>Sector type</span><select id="act-type"><option value="">all</option>${t.sector_types.map((x) => `<option ${x === resultsForm.actType ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>
         </div>
         <div class="table-wrap"><table><thead><tr><th>Type</th><th>Sector</th><th>Flow</th><th>Unit</th>${t.years.map((y) => `<th class="num">${esc(y)}</th>`).join("")}</tr></thead><tbody>${tableRows || `<tr><td colspan="${4 + t.years.length}" class="muted">no rows</td></tr>`}</tbody></table></div>
-        <p class="muted small">Summed over subsectors and technologies${t.rows.length > 500 ? `; showing 500 of ${t.rows.length} rows, the CSV has them all` : ""}. ${fileLink("activity/" + resultsForm.actScenario + ".csv", "Download " + resultsForm.actScenario + ".csv")}</p>
+        <p class="muted small">Summed over subsectors and technologies${t.rows.length > 500 ? ` (showing 500 of ${t.rows.length} rows, and the CSV has them all)` : ""}. ${fileLink("activity/" + resultsForm.actScenario + ".csv", "Download " + resultsForm.actScenario + ".csv")}</p>
       </div>`;
     },
 
@@ -738,7 +738,7 @@
       </div>
       <div class="card">
         <h2>Other files the emissions package wrote</h2>
-        <p class="muted small">Such as its emission factor table and checks. APHIAM doesn't read these; they're here to look at.</p>
+        <p class="muted small">Such as its emission factor table and checks. APHIAM doesn't read these. They're here to look at.</p>
         ${files ? `<ul class="files">${files}</ul>` : `<div class="muted">none</div>`}
       </div>`;
     },
@@ -786,7 +786,27 @@
           <label class="field"><span>Scenario</span><select id="scenario-select"><option value="">all</option>${data.scenarios.map((s) => `<option ${s === resultsForm.scenario ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label>
         </div>
         <div id="level-table" class="table-wrap"><div class="muted" style="padding:1rem">loading…</div></div>
-        <p class="muted small">Health is computed by admin unit; the InMAP grid is used only for the maps.</p>
+        <p class="muted small">Health is computed by admin unit. The InMAP grid is used only for the maps.</p>
+      </div>`;
+    },
+
+    async correct(data) {
+      const v = data.correction.manifest || {};
+      const c = v.counts || {};
+      const t = v.target || {};
+      const rows = (data.correction.evaluation || []).filter((row) => row.monitors === "all");
+      const names = (v.evaluation || {}).metrics || [];
+      return `
+      <div class="card">
+        <h2>Correction</h2>
+        <dl class="kv">
+          <dt>Status</dt><dd>${statusPill(v.status || "", v.status === "decided" ? "ok" : "warn")}</dd>
+          <dt>Form, target</dt><dd>${esc(v.form)}, ${esc(t.kind)} ${esc(t.product || "")} ${esc((t.years || []).join(", "))}</dd>
+          <dt>Cells in the domain</dt><dd>${num((v.domain || {}).cells)}: ${num(c.corrected)} corrected, ${num(c.no_target)} without a target value, ${num(c.nearest)} from the nearest cell</dd>
+        </dl>
+        ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>Field (all monitors)</th>${names.map((n) => `<th class="num">${esc(n)}</th>`).join("")}</tr></thead><tbody>
+          ${rows.map((row) => `<tr><td>${esc(row.field)}</td>${names.map((n) => `<td class="num">${fmt(row[n], 2)}</td>`).join("")}</tr>`).join("")}
+        </tbody></table></div>` : `<div class="empty">No evaluation against monitors.</div>`}
       </div>`;
     },
 
@@ -860,7 +880,7 @@
       const columns = Object.keys(data.rows[0]).filter((c) => !["level"].includes(c));
       box.innerHTML = `<table><thead><tr>${columns.map((c) => `<th class="${typeof data.rows[0][c] === "number" ? "num" : ""}">${esc(c)}</th>`).join("")}</tr></thead><tbody>` +
         data.rows.slice(0, 1000).map((row) => `<tr>${columns.map((c) => `<td class="${typeof row[c] === "number" ? "num" : ""}">${typeof row[c] === "number" ? fmt(row[c], 2) : esc(row[c])}</td>`).join("")}</tr>`).join("") +
-        `</tbody></table>` + (data.total > 1000 ? `<div class="muted small" style="padding:.4rem">showing 1000 of ${data.total} rows; the CSV has them all</div>` : "");
+        `</tbody></table>` + (data.total > 1000 ? `<div class="muted small" style="padding:.4rem">showing 1000 of ${data.total} rows, and the CSV has them all</div>` : "");
     } catch (e) { box.innerHTML = `<div class="error" style="padding:1rem">${esc(e.message)}</div>`; }
   }
   function wireResults() {
@@ -933,7 +953,7 @@
         <dl class="kv">
           <dt>Pinned</dt><dd>${esc(inmap.label)} ${esc(inmap.version || "")}, model data ${esc(inmap.model_data_version || "")} (<code>configs/inmap/${esc(inmap.name)}.yaml</code>)</dd>
           <dt>Installed</dt><dd>${inmap.installed ? esc(inmap.installed_version || "yes") : "not installed"}</dd>
-          <dt>Newer release?</dt><dd>${latest ? (inmap.newer_available ? statusPill("newer: " + latest.latest.tag, "warn") + ` <a href="${esc(latest.latest.url || "#")}" target="_blank" rel="noopener">release</a>` : statusPill("pinned is the latest", "ok")) + ` <span class="muted small">checked ${esc(when(latest.checked_at_utc))}</span>` : `<span class="muted">not checked; press the button (this is the only time APHIAM contacts GitHub)</span>`}</dd>
+          <dt>Newer release?</dt><dd>${latest ? (inmap.newer_available ? statusPill("newer: " + latest.latest.tag, "warn") + ` <a href="${esc(latest.latest.url || "#")}" target="_blank" rel="noopener">release</a>` : statusPill("pinned is the latest", "ok")) + ` <span class="muted small">checked ${esc(when(latest.checked_at_utc))}</span>` : `<span class="muted">not checked. Press the button (this is the only time APHIAM contacts GitHub)</span>`}</dd>
           <dt>Available configs</dt><dd>${esc((inmap.configs || []).join(", "))}</dd>
         </dl>
         <div class="row"><button class="btn" data-argv='${esc(JSON.stringify(["inmap", "--check-newer", "--region", data.region.synthetic ? data.region.path : data.region.name]))}'>Check for a newer Global InMAP</button></div>

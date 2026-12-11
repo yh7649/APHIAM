@@ -77,7 +77,7 @@ manifest = build_activity(
     output_dir,                    # the activity folder to write
     scenarios_dir=scenarios_dir,   # GCAM XML files or BaseX database folders, as in scenarios/
     region="South Korea",          # the region's name in GCAM output
-    years=[2021, 2025, 2030, 2035, 2040, 2045, 2050],
+    years=[2021, *range(2025, 2101, 5)],   # 2021, then every five years to 2100
     cache_dir=cache_dir,           # where to cache extractions: the package's own workspace
     emissions=False,               # True also writes <label>.emissions.csv (above)
 )

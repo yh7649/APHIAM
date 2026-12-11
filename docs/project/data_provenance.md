@@ -17,6 +17,17 @@ material APHIAM uses and its terms.
 Both are pinned in `configs/inmap/global_inmap.yaml` (release, commit, MD5) and recorded in
 `.cache/inmap/installation_manifest.json`.
 
+## Data the user supplies: satellite PM2.5 for the bias correction
+
+The correct step reads satellite PM2.5 files the user supplies. APHIAM never downloads them,
+never tracks them in Git, and records only their paths and SHA-256 (in
+`correction/manifest.json` and `run_record.json`). The region config names the setting that
+points to their folder (`APHIAM_SATELLITE_PM25_DIR` in `.env` for South Korea).
+
+| Data | Source | Terms |
+|---|---|---|
+| WashU ACAG SatPM V6.GL.02.04, annual CNN PM2.5, 0.01 degree NetCDF, 1998-2023. The downloaded files are named `V6GL02.04.CNNPM25.GL.<year>01-<year>12.nc` | [satpm.org/v6-gl-02-04](https://www.satpm.org/v6-gl-02-04). Cite the method paper the page gives (for V6.GL.01, whose method V6.GL.02.04 follows): Shen, S., Li, C., van Donkelaar, A., Jacobs, N., Wang, C., and Martin, R. V. (2024), Enhancing global estimation of fine particulate matter concentrations by including geophysical a priori information in deep learning, *ACS ES&T Air*, https://doi.org/10.1021/acsestair.3c00054 | The product page said CC BY 4.0 when checked on 2026-12-11, and that the estimates "are primarily intended to aid in large-scale studies". Check the licence again before publishing corrected fields or anything derived from them. The page marks this version retired and lists V6.GL.03 first under Data Access. |
+
 ## Data the region's packages download
 
 Each data package downloads its region's data into its own workspace

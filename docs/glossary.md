@@ -57,7 +57,8 @@ The terms that matter most for the paper and for day-to-day writing. Each links 
 | [model evaluation](#model-evaluation) | validation, validated model | Dennis et al. 2010; US EPA 2009 |
 | [model-measurement comparison](#model-measurement-comparison) | validation against monitors, evaluation (in-region-only run) | Thakrar et al. 2022 |
 | [residual (O - M), mean bias (M - O)](#residual) | monitor bias | Tessum et al. 2017; Huang et al. 2021 |
-| [observation-model data fusion](#observation-model-data-fusion) | bias correction, corrected PM2.5 | Friberg et al. 2016 |
+| [observation-model data fusion](#observation-model-data-fusion) | bias correction, corrected PM2.5 (for the monitor residual surface) | Friberg et al. 2016 |
+| [bias correction, bias-corrected PM2.5](#bias-correction) | satellite offset, corrected PM2.5 (unqualified) | Polonik et al. 2023 |
 | [monitoring station, monitor](#monitoring-station) | site, monitor-year | 40 CFR 58.1 |
 | [health impact assessment (HIA)](#health-impact-assessment) | health step (in prose about the method) | Sacks et al. 2018 |
 | [concentration-response function (CRF)](#concentration-response-function) | dose-response function, C-R function | US EPA 2025b |
@@ -657,7 +658,7 @@ The terms that matter most for the paper and for day-to-day writing. Each links 
 <a id="marginal-damages"></a>**marginal damages, intake fraction**: Marginal damages are the health or monetized damage from one more tonne emitted at a location and release height. Intake fraction is "the fraction of emissions that are inhaled" (Goodkind et al., defining Bennett et al.'s term).\
 *Source:* [Goodkind et al. 2019][Goodkind2019Fine]; [Gilmore et al. 2019][Gilmore2019Intercomparison]; [Bennett et al. 2002][Bennett2002Defining] (origin of the term, title only).
 
-<a id="in-region-pm2-5"></a>**in-region PM2.5, total ambient PM2.5, transboundary PM2.5**: In-region PM2.5 is the PM2.5 that InMAP computes from the emissions the region's package supplies (for Korea, PM2.5 from domestic emissions). It is what APHIAM's health step uses. Total ambient PM2.5 also includes transboundary, natural and unmodeled PM2.5. Because InMAP's response is linearized around a chemical transport model simulation, a run with only the region's emissions approximates both the brute-force impact of those emissions and their contribution. Call the result in-region PM2.5, because "contribution" is kept for source apportionment.\
+<a id="in-region-pm2-5"></a>**in-region PM2.5, total ambient PM2.5, transboundary PM2.5**: In-region PM2.5 is the PM2.5 that InMAP computes from the emissions the region's package supplies (for Korea, PM2.5 from domestic emissions). APHIAM's health step uses it as it is only when the region config has no bias correction (aphiam-M4). Total ambient PM2.5 also includes transboundary, natural and unmodeled PM2.5. Because InMAP's response is linearized around a chemical transport model simulation, a run with only the region's emissions approximates both the brute-force impact of those emissions and their contribution. Call the result in-region PM2.5, because "contribution" is kept for source apportionment.\
 *Source:* [Clappier et al. 2017][Clappier2017Source]; [Thunis et al. 2019][Thunis2019Source]; [Tessum et al. 2017][Tessum2017InMAP]; [Bae et al. 2020][Bae2020Multiscale].\
 *Instead of:* in-region contribution, "the region's own PM2.5", PM2.5 concentrations in Korea (for in-region PM2.5), total PM2.5 (unqualified), anthropogenic (in region-neutral text). Also contribution (for a sector's share of emissions: say share).
 
@@ -721,7 +722,11 @@ The terms that matter most for the paper and for day-to-day writing. Each links 
 
 <a id="observation-model-data-fusion"></a>**observation-model data fusion**: Combining monitor observations with a model field to estimate a concentration surface. APHIAM interpolates residuals by inverse-distance weighting and adds them to the modeled field ("additive residual interpolation", our description). With a run that has only the region's emissions the result estimates total ambient PM2.5 near stations, not a corrected in-region PM2.5, and it never feeds the health step.\
 *Source:* [Friberg et al. 2016][Friberg2016Method]; [Berrocal et al. 2010][Berrocal2010SpatioTemporal] (title only); [US EPA 2025b][USEPA2025BenMAP] §5.2.2.\
-*Instead of:* bias correction, bias-corrected, corrected PM2.5.
+*Instead of:* bias correction, bias-corrected, corrected PM2.5 (for this surface, which is not the [bias correction](#bias-correction)).
+
+<a id="bias-correction"></a>**bias correction, bias-corrected PM2.5**: A per-place term, taken from a base simulation and a best estimate of observed PM2.5, applied to every simulation so that differences between simulations stay the same. Polonik et al. "take the difference between the InMAP simulation that uses the unmodified inventory, and the WUSTL dataset, and use that difference as the correction for all InMAP output such that PM2.5 absolute differences between the simulations remain unchanged but baseline concentrations are better represented". APHIAM's correct step computes the term per InMAP cell, and its health step uses bias-corrected PM2.5 (aphiam-M4). The correction "incorporates missing nonanthropogenic emission sources as well as model biases", so with a run that has only the region's emissions, bias-corrected PM2.5 estimates total ambient PM2.5, not in-region PM2.5.\
+*Source:* [Polonik et al. 2023][Polonik2023Air], Materials and Methods, "Bias Correction" (first quote), and Results (second quote).\
+*Instead of:* satellite offset, corrected PM2.5 (unqualified). For the monitor residual surface, say observation-model data fusion.
 
 <a id="inverse-distance-weighting"></a>**inverse-distance weighting** (IDW): Interpolation in which a value is a weighted average of nearby known values, with weights falling as an inverse power of distance (APHIAM: 8 nearest stations within 250 km, power 2).\
 *Source:* [Shepard 1968][Shepard1968Interpolation] (the usual origin of IDW, title only and not checked in the text).\
@@ -1252,6 +1257,7 @@ Sources whose wording this glossary borrows. Every DOI was checked on Crossref o
 - Peng, W., Dai, H., Guo, H., Purohit, P., Urpelainen, J., Wagner, F., et al. (2020). The Critical Role of Policy Enforcement in Achieving Health, Air Quality, and Climate Benefits from India’s Clean Electricity Transition. *Environmental Science & Technology* 54(19): 11720-11731. https://doi.org/10.1021/acs.est.0c01622 Read: abstract only. `[Peng2020Critical]`
 - Peng, W., Kim, S. E., Purohit, P., Urpelainen, J., and Wagner, F. (2021). Incorporating political-feasibility concerns into the assessment of India's clean-air policies. *One Earth* 4(8): 1163-1174. https://doi.org/10.1016/j.oneear.2021.07.004 Read: full text. `[Peng2021Incorporating]`
 - Pfenninger, S., Hawkes, A., and Keirstead, J. (2014). Energy systems modeling for twenty-first century energy challenges. *Renewable and Sustainable Energy Reviews* 33: 74-86. https://doi.org/10.1016/j.rser.2014.02.003 Read: title only. `[Pfenninger2014Energy]`
+- Polonik, P., Ricke, K., Reese, S., and Burney, J. (2023). Air quality equity in US climate policy. *Proceedings of the National Academy of Sciences* 120(26): e2217124120. https://doi.org/10.1073/pnas.2217124120 Read: Results and Materials and Methods (full text from PMC10293853). `[Polonik2023Air]`
 - Python Packaging Authority. *Python Packaging User Guide: Writing your pyproject.toml*. Accessed 2026-11. https://packaging.python.org/en/latest/guides/writing-pyproject-toml/ Read: full text. `[PyPAPyproject]`
 - Rao, S., Klimont, Z., Smith, S. J., Van Dingenen, R., Dentener, F., Bouwman, L., et al. (2017). Future air pollution in the Shared Socio-economic Pathways. *Global Environmental Change* 42: 346-358. https://doi.org/10.1016/j.gloenvcha.2016.05.012 Read: full text. `[Rao2017Future]`
 - Republic of Korea. *Framework Act on Carbon Neutrality and Green Growth for Coping with Climate Crisis*, Act No. 18469 (24 Sep. 2021), amended by Act No. 20514 (22 Oct. 2024). English translation, Korea Legislation Research Institute. Accessed 2026-11-15. https://elaw.klri.re.kr/eng_service/lawViewContent.do?hseq=68875 Read: full text. `[KLRIFrameworkAct]`
@@ -1393,6 +1399,7 @@ Do not cite these, or the parts named, until someone has opened them:
 [Peng2020Critical]: https://doi.org/10.1021/acs.est.0c01622
 [Peng2021Incorporating]: https://doi.org/10.1016/j.oneear.2021.07.004
 [Pfenninger2014Energy]: https://doi.org/10.1016/j.rser.2014.02.003
+[Polonik2023Air]: https://doi.org/10.1073/pnas.2217124120
 [PyPAPyproject]: https://packaging.python.org/en/latest/guides/writing-pyproject-toml/
 [Rao2017Future]: https://doi.org/10.1016/j.gloenvcha.2016.05.012
 [KLRIFrameworkAct]: https://elaw.klri.re.kr/eng_service/lawViewContent.do?hseq=68875

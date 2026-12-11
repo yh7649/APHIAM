@@ -95,6 +95,34 @@ def _job_inputs(bundle_dir: Path, job: dict[str, Any]) -> tuple[dict[str, Any], 
     return resolved, inputs_path
 
 
+def grid_inputs(
+    resolved: dict[str, Any], scenario: str, year: int, path: Path | None = None
+) -> list[dict[str, Any]]:
+    """The job's ground-level grid as InMAP's supplemental input, checked.
+
+    ``path`` names where the config will find the file, when that is not where it is now.
+    """
+    point, grid = resolved["point"], resolved["grid"]
+    selected = select_supplemental_emissions(
+        [
+            {
+                "id": grid["id"],
+                "sector": grid["sector"],
+                "format": "coards",
+                "path": grid["path"],
+                "units": grid["units"],
+                "coards_year": grid["coards_year"],
+                "scenarios": [scenario],
+                "years": [year],
+            }
+        ],
+        scenario=scenario,
+        year=year,
+        shapefile_units=str(point["units"]),
+    )
+    return [item | {"path": path} for item in selected] if path is not None else selected
+
+
 def prepare_run_instructions(
     bundle_dir: Path,
     installation_manifest_path: Path,
@@ -135,23 +163,7 @@ def prepare_run_instructions(
         resolved, inputs_path = _job_inputs(bundle_dir, job)
         point = resolved["point"]
         grid = resolved["grid"]
-        supplemental = select_supplemental_emissions(
-            [
-                {
-                    "id": grid["id"],
-                    "sector": grid["sector"],
-                    "format": "coards",
-                    "path": grid["path"],
-                    "units": grid["units"],
-                    "coards_year": grid["coards_year"],
-                    "scenarios": [scenario],
-                    "years": [year],
-                }
-            ],
-            scenario=scenario,
-            year=year,
-            shapefile_units=str(point["units"]),
-        )
+        supplemental = grid_inputs(resolved, scenario, year)
         output_path = run_dir / "outputs" / scenario / str(year) / "concentrations.shp"
         config_path = run_dir / "configs" / f"{label}.toml"
         write_config(
@@ -205,13 +217,16 @@ def prepare_run_instructions(
     return path
 
 
-def load_run_jobs(path: Path) -> tuple[Path, list[dict[str, Any]], dict[str, Any]]:
+def load_run_jobs(path: Path) -> tuple[Path | None, list[dict[str, Any]], dict[str, Any]]:
     """Resolve a portable run manifest into runner-ready paths."""
     manifest_path = path.resolve()
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     base = manifest_path.parent
-    installation_path = _resolve_relative(manifest["installation_manifest"], base)
-    installation = load_installation_manifest(installation_path)
+    # Jobs collected from a cluster name no local InMAP: their outputs are already here.
+    executable = None
+    if manifest.get("installation_manifest"):
+        installation_path = _resolve_relative(manifest["installation_manifest"], base)
+        executable = Path(load_installation_manifest(installation_path)["executable"])
     jobs: list[dict[str, Any]] = []
     for raw in manifest["jobs"]:
         job = dict(raw)
@@ -219,7 +234,7 @@ def load_run_jobs(path: Path) -> tuple[Path, list[dict[str, Any]], dict[str, Any
             job[field] = _resolve_relative(job[field], base)
         job["emission_files"] = [_resolve_relative(item, base) for item in job["emission_files"]]
         jobs.append(job)
-    return Path(installation["executable"]), jobs, manifest
+    return executable, jobs, manifest
 
 
 def run_all(
@@ -236,6 +251,11 @@ def run_all(
     if threads_per_job is not None and threads_per_job < 1:
         raise ValueError("threads_per_job must be positive when provided.")
     executable, jobs, manifest = load_run_jobs(job_manifest_path)
+    if executable is None:
+        raise ValueError(
+            f"{job_manifest_path} lists InMAP jobs collected from a cluster; "
+            "run `aphiam run inmap` to prepare local jobs instead."
+        )
     worker_count = min(max_workers, len(jobs))
     detected_cpus = os.cpu_count() or 1
     resolved_threads = threads_per_job or max(1, detected_cpus // worker_count)

@@ -34,9 +34,10 @@ aphiam run all          # or: make run
 | 1 | `activity` | Reads every scenario's activity for the region's GCAM region | `activity/` ([schema](schemas/gcam-activity.md)) |
 | 2 | `emissions` | The emissions package turns activity into InMAP-ready emissions | `emissions/` ([schema](schemas/emissions-bundle.md)) |
 | 3 | `inmap` | One InMAP simulation per scenario-year | `inmap/` |
-| 4 | `health` | The health package's baseline, then exposure, population and deaths against the reference scenario | `health_baseline/` ([schema](schemas/health-baseline.md)), `health/` |
-| 5 | `compare` | The reference scenario's InMAP simulation for the evaluation year compared with the region's monitoring stations, counting every monitor left out and stopping when too many cannot be placed ([selection](schemas/airquality-obs.md#how-the-comparison-step-selects-monitors), skipped without an air quality package) | `observations/` ([schema](schemas/airquality-obs.md)), `compare/` |
-| 6 | `report` | Tables and figures | `tables/`, `figures/` |
+| 4 | `correct` | Bias-correction terms per InMAP cell from a base run and a target (satellite PM2.5, a regridded table or monitors), evaluated against monitors ([method](../src/aphiam/correction/README.md), skipped without a `correction:` block) | `correction/` |
+| 5 | `health` | The health package's baseline, then exposure, population and deaths against the reference scenario, on bias-corrected PM2.5 when the config has a `correction:` block (raw InMAP, with a warning, when it has none) | `health_baseline/` ([schema](schemas/health-baseline.md)), `health/` |
+| 6 | `compare` | The reference scenario's InMAP simulation for the evaluation year compared with the region's monitoring stations, counting every monitor left out and stopping when too many cannot be placed ([selection](schemas/airquality-obs.md#how-the-comparison-step-selects-monitors), skipped without an air quality package) | `observations/` ([schema](schemas/airquality-obs.md)), `compare/` |
+| 7 | `report` | Tables and figures | `tables/`, `figures/` |
 
 `run_record.json` in the run folder records the region config and its SHA-256, the
 activity's source-file hashes and the options used. For each data package it records the
@@ -53,10 +54,10 @@ The options (`aphiam run --help`) are `--region`, `--scenarios-dir`, `--run-dir`
 `--emissions-mass` (`package`, the default, or `gcam`, which takes GCAM's own non-CO2
 emissions, spatially allocated by the region's package, and needs `gcam_mass_args` below),
 `--emissions-workspace`, `--rebuild-data`, `--allow-unpinned` (a development run with a
-package not at its pinned commit, which the run record notes), `--keep` (below) and
-`--cluster` (in development).
+package not at its pinned commit, which the run record notes), `--keep` (below),
+`--cluster` and `--cluster-config` (below).
 
-**Which outputs stay.** The results (`health/`, `compare/`, `tables/`, `figures/`,
+**Which outputs stay.** The results (`correction/`, `health/`, `compare/`, `tables/`, `figures/`,
 `methods.md`) always stay. The intermediate outputs (`activity/`, `emissions/`, `inmap/`)
 all stay by default. Naming fewer in `--keep` (`none`, or a comma-separated list) removes
 the others once every step of the invocation that reads them has finished.
@@ -68,8 +69,14 @@ and installed commit. The health baseline and monitor data are reused while the 
 release is unchanged. The log says `reusing` or `Reused` when that happens.
 
 **Time.** Before the InMAP step runs, APHIAM estimates its time (scenario-years × about 30
-minutes, divided by `--workers`) and suggests a cluster when that comes to hours or more. The two
-cluster modes (`--cluster submit`, `--cluster folder`) are in development.
+minutes, divided by `--workers`) and suggests a cluster when that comes to hours or more.
+`--cluster folder` writes the InMAP jobs as a folder for a Slurm cluster
+(`configs/clusters/<name>.yaml`, named by `--cluster-config`, default `della`), and the run
+stops there. `aphiam cluster run` copies it to the cluster and submits it, and `aphiam
+cluster fetch` copies the outputs back and runs `aphiam cluster collect`, after which the
+later steps continue. [`how-to/run_on_a_cluster.md`](how-to/run_on_a_cluster.md) gives the
+commands.
+`--cluster submit` is in development.
 
 **Command history.** Every `aphiam` command, typed or run from the app, is appended to
 `.cache/history/commands.jsonl` with when it ran, its arguments, its outcome and the path of
@@ -90,7 +97,7 @@ region: korea
 name: South Korea
 gcam:
   region: South Korea          # the region's name inside GCAM output
-  years: [2021, 2025, 2030, 2035, 2040, 2045, 2050]
+  years: [2021, 2025, 2030, ..., 2100]   # every scenario must reach each one, or the run stops
 activity:
   power_sector: gcam           # macro: in development
 emissions:
@@ -125,7 +132,26 @@ compare:
   observed_column: annual_mean
 run:
   reference_scenario: ref
+correction:                    # optional: bias correction before the health step
+  status: provisional          # or decided
+  form: additive               # or ratio
+  base: {kind: run, scenario: ref, year: 2021}   # or kind: shapefile with path_setting
+  target:
+    kind: satellite            # or regridded_csv, monitors
+    files_setting: APHIAM_SATELLITE_PM25_DIR     # a folder set in .env, never a path here
+    file_pattern: "<name with {year}>.nc"
+    variable: PM25
+    years: [2019, 2020, 2021, 2022, 2023]
+    min_valid_share: 0.0
+  missing: none                # or nearest
+  domain_margin_degrees: 1.0   # degrees past the health baseline's bounding box
+  grid_mismatch: refuse        # or area_weighted (the only key with a default, refuse)
+  evaluation: {metrics: [n, mean_bias, nmb, nme, rmse, r], held_out: external_target}
 ```
+
+[`src/aphiam/correction/README.md`](../src/aphiam/correction/README.md) explains each key of
+`correction:`. Files the correction reads are named by a setting in `.env` (or the
+environment), so the region config holds no machine paths.
 
 ## What a data package must do
 

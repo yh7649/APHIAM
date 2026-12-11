@@ -131,7 +131,7 @@ def test_cells_are_averaged_over_the_people_in_each_unit(tmp_path: Path) -> None
 
 def test_gcam_population_is_split_by_the_baseline_shares(tmp_path: Path) -> None:
     baseline = load_baseline(_baseline(tmp_path))
-    rows, used = unit_population(baseline, 2050, gcam_total=800.0)
+    rows, used = unit_population(baseline, 2050, gcam={2030: 900.0, 2050: 800.0})
     assert used == 2030
     assert rows["population"].sum() == pytest.approx(800.0)
     assert rows.groupby("admin_id")["population"].sum()["R-E"] == pytest.approx(600.0)

@@ -11,32 +11,41 @@ explains how to update and release APHIAM. The modeling choices are in
 ## 1. Now: finish the restructure
 
 1. **First converged Korea run.** Run InMAP to convergence for `ref` and `nz`, every year,
-   on Della, then `health`, `compare`, `report`. The old proof-of-concept numbers are
-   retired, and these will be the first real ones.
-   - Rebuild `observations/` on this Mac and on Della with `aphiam install` at the current
+   on a Slurm cluster with `--cluster folder`
+   ([`how-to/run_on_a_cluster.md`](how-to/run_on_a_cluster.md)), then `correct`, `health`,
+   `compare`, `report`. The old proof-of-concept numbers are retired, and these will be the
+   first real ones.
+   - Rebuild `observations/` on this Mac and on the cluster with `aphiam install` at the current
      nzk-airquality pin before the first `compare`. An output written by 0.1.0 fails the new
      checks (163 of 511 ready 2021 PM2.5 monitors unlocated, 31.9%).
    - From the monitor-check review (2026-11-12), the IDW reach (250 km) and per-monitor
      residual surface stay for the single-year evaluation (aphiam-M3). Per-cell and
      station-type diagnostics come first. Revisit them for the multi-year data fusion and
      evaluation design. The app's comparison card still shows only the monitor count, not
-     the selection. Years 2015-2020 exceed the 5% unlocated limit (5.3-10.8%). Whether the
-     multi-year data fusion and evaluation uses them is the PI's call (nzk-airquality
-     `docs/workflow.md`, "Decisions for the PI" 9). That design would be a calibration only
-     if it fits model parameters, and would then name the held-out years.
-   - The health step waits on the lab's bias-corrected PM2.5 field (aphiam-M4). Until it
-     exists, a health run on raw InMAP output only checks that the steps connect. Where the
-     correction runs is open (aphiam-M5).
-2. **Match the lab's InMAP setup.** There is no Korea fork. The lab runs the official
-   InMAP v1.9.6, built from source, on the global grid. APHIAM pins the same release and the
-   same `InMAPData_v1.0.0.ncf`, but its data record (Zenodo v1.1.0) holds the variable grid
-   `global_inmap_004x003_v1.1.0.gob` (273,739 cells), while the lab uses
-   `global_inmap_004x003_v1.0.0.gob` (172,789 cells). A per-cell offset computed on one grid
-   does not line up with the other's cells. Which grid this study uses goes with the
+     the selection. Years 2015-2020 exceed the 5% unlocated limit (5.3-10.8%). How a
+     multi-year data fusion and evaluation would treat them follows nzk-airquality's decision
+     aq-L4 (its `docs/decisions.csv`). That design would be a calibration only if it fits
+     model parameters, and would then name the held-out years.
+   - The correct step exists (`aphiam run correct`, `src/aphiam/correction/README.md`). It
+     waits on two things: the converged `ref` 2021 base run, and the WashU V6.GL.02.04
+     satellite files in a folder named by `APHIAM_SATELLITE_PM25_DIR` in `.env`. Then
+     `aphiam run correct`, `health` and `report` give corrected results with no further code.
+     Korea's `correction:` block holds the project owner's leaning and is marked provisional
+     until aphiam-M5 is decided (its base run, satellite years and grid), as are the step's
+     own rules (aphiam-M6, aphiam-M7). Its evaluation sets 2021 alone against the 2019-2023
+     mean. WashU's product is calibrated to ground monitors, so check whether those include
+     AirKorea's before reading that evaluation as out of sample. An optional test compares the
+     step with an offset made outside APHIAM once its files are on this machine
+     (`APHIAM_EXTERNAL_CORRECTION_FILES`, `tests/test_correction_step.py`).
+2. **Choose the InMAP grid.** APHIAM pins the official InMAP v1.9.6 and
+   `InMAPData_v1.0.0.ncf`. Its data record (Zenodo v1.1.0) holds the variable grid
+   `global_inmap_004x003_v1.1.0.gob` (273,739 cells), and the v1.0.0 grid,
+   `global_inmap_004x003_v1.0.0.gob`, has 172,789 cells. A per-cell offset computed on one
+   grid does not line up with the other's cells. Which grid this study uses goes with the
    baseline question in aphiam-M5. If it is the v1.0.0 grid, pin it in `configs/inmap/`.
 3. **nzk-emissions' inputs without a login.** Korea pins the public nzk-emissions, which
    downloads CAPSS from its publishers and an OpenStreetMap extract (about 600 MB) from its
-   public `inputs-v1` release. Check on this Mac and on Della that a clean install fetches
+   public `inputs-v1` release. Check on this Mac and on a cluster that a clean install fetches
    the inputs. `NZK_EMISSIONS_INPUTS_URL` in `.env` stays, for a local copy.
 4. **Show which emissions choices are still open in a run.** nzk-emissions keeps its modeling
    choices in a decision log (`docs/decisions.csv`), each decided or open. Once Korea pins
@@ -81,7 +90,8 @@ explains how to update and release APHIAM. The modeling choices are in
    - KOSIS has no district projection for 전라남도 or 세종. Since v0.2.0 their units keep
      their 2024 share of the province in each age band, times KOSIS's province projection,
      so a county ageing faster than its province is not seen
-   - projections end in 2042, so 2045 and 2050 hold 2042's split
+   - projections end in 2042, and after that each district and age band follows GCAM's
+     population (aphiam-H7), so a district's own trend fades over about 10 years
    - single-year district baseline mortality rates are noisy in small districts (pool years?)
    - there are no non-accidental or NCD+LRI rates, so Byun 2024 and GEMM are blocked
 3. **Non-CO2 outputs for GCAM modelers**:
@@ -107,12 +117,15 @@ explains how to update and release APHIAM. The modeling choices are in
 
 ## 3. Product: the engine the app will use
 
-1. **Clusters.**
-   - Mode 1: APHIAM installed on the cluster submits one Slurm job per scenario-year.
-   - Mode 2: APHIAM writes a ready-to-submit folder (inputs and Slurm script) and imports
-     the results.
-   - The time estimate before the InMAP step exists. The cluster modes are listed in
-     `run/development.py` (`--cluster submit|folder`).
+1. **Clusters.** `--cluster folder` is built, with `make della-setup`, `della`,
+   `della-status` and `della-fetch` to drive it from the laptop
+   ([`how-to/run_on_a_cluster.md`](how-to/run_on_a_cluster.md)). Still to do:
+   - Run `make della-setup` against Della once and fix what it finds.
+   - The first real run with it on Della, then set `configs/clusters/della.yaml`'s
+     resources from `jobstats`, and confirm the Della facts the guide marks "to confirm".
+   - The project owner's call on its conventions (aphiam-R6, aphiam-R7, aphiam-R8, open).
+   - Submit mode: APHIAM installed on the cluster submits the jobs itself (`--cluster
+     submit`, in `run/development.py`).
 2. **Keys.** The Korea packages' own READMEs should say the keys are listed in the region
    config.
 3. **InMAP versions.**

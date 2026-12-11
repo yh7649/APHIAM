@@ -41,14 +41,16 @@ def test_packaged_korea_config_pins_all_three_data_packages() -> None:
         assert provider.commit != providers.PLACEHOLDER_COMMIT
         assert provider.source.endswith(provider.commit)
     assert "{activity_dir}" in region.provider("emissions").command
-    # The KEPCO plug-in is left out while the factors are capss_only (D-24).
-    assert region.provider("emissions").plugins == ()
+    # The KEPCO plug-in is listed, and capss_only keeps it from changing any factor (aphiam-R3).
+    plugins = region.provider("emissions").plugins
+    assert [p.package for p in plugins] == ["nzk-emissions-kepco"]
+    assert plugins[0].source.endswith(plugins[0].commit)
     command = region.provider("emissions").command
     assert command[command.index("--power-factors") + 1] == "capss_only"
     assert command[-2:] == ("--years", "{years}")
     assert region.settings["gcam"]["region"] == "South Korea"
     # aphiam-R5 (korea-years-2021-on-five-year-steps): 2015 is left out.
-    assert region.settings["gcam"]["years"] == [2021, 2025, 2030, 2035, 2040, 2045, 2050]
+    assert region.settings["gcam"]["years"] == [2021, *range(2025, 2101, 5)]
     assert region.settings["run"]["reference_scenario"] == "ref"
     assert region.settings["health"]["population"] == "gcam"
     assert region.settings["inmap"] == "global_inmap"

@@ -1,0 +1,36 @@
+# Princeton's Della cluster (Slurm). `aphiam run inmap --cluster folder --cluster-config della`
+# writes a folder whose job array asks for these resources. docs/how-to/run_on_a_cluster.md
+# gives the conventions, the commands and the sources for the facts below.
+label: Della (Princeton Research Computing)
+scheduler: slurm
+# The folders under CLUSTER_ROOT (the work folder on the cluster, set in .env) where run
+# folders go, and the APHIAM checkout the jobs run (APHIAM_HOME). Put CLUSTER_ROOT on scratch
+# (/scratch/gpfs/<group>/<netid>), since /home is small and code and downloads can be made
+# again from GitHub and their sources.
+run_root: aphiam_runs
+aphiam_home: APHIAM
+# The node `aphiam cluster setup` sends downloads to (APHIAM's install and InMAP's 1.3 GB).
+# Della's visualization nodes have internet access and are meant for large downloads.
+downloads_host: della-vis1.princeton.edu
+resources:
+  # One InMAP simulation per array task, multithreaded (GOMAXPROCS = cpus_per_task).
+  # On a Mac an APHIAM InMAP job took about 0.75 s per iteration on about 9 cores. A
+  # comparable global InMAP v1.9.6 run took about 8 h for 5000 iterations on 1 CPU, on the
+  # smaller v1.0.0 grid (172,789 cells against APHIAM's 273,739). 8 cores is close to the
+  # Mac's count, and Korea's 34 tasks (2 scenarios x 17 years to 2100) x 8 cores = 272
+  # cores stays under the short QOS's 300 cores per user.
+  cpus_per_task: 8
+  # The Mac's peak was 6.8 GB. 32 GB leaves about 4.7 times that, and is within 8 cores'
+  # share of an AMD node (1500 GB for 192 cores). Check the real peak with
+  # `jobstats <jobid>` after the first run.
+  mem: 32G
+  # The short QOS's limit (24 h). That run's 5000 iterations scaled to APHIAM's grid come to
+  # about 13 h on 1 CPU, but the iterations to convergence are unknown until the first
+  # run, so the limit stays at the ceiling. Lower it once a run has shown the time.
+  time: "24:00:00"
+  # Optional. Leave null unless Research Computing gave your group an account or partition.
+  account: null
+  partition: null
+# Shell lines the job runs before APHIAM, such as `module load ...`. Empty unless the job's
+# Python needs a module that the login shell loads.
+setup: []
