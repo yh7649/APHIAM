@@ -22,10 +22,11 @@ before it is averaged, and InMAP's own value is kept beside it as `TotalPM25_raw
 components stay raw. The step also gives the central deaths from `TotalPM25_raw`
 (`deaths_raw`, `avoided_deaths_raw`), and the report shows them beside the corrected ones.
 The correction term is the same in every model year to 2100, so the raw results show how
-much of each result comes from it (decision aphiam-M8, open). [`correction/README.md`](../correction/README.md) explains the terms.
-The step refuses terms made with another `correction:` block, from a base run or target
-files that have changed, or for another grid. It also refuses terms from a monitor target,
-whose corrected field is the fused surface that aphiam-M3 keeps out of this step.
+much of each result comes from it (decision aphiam-M8, open).
+[`correction/README.md`](../correction/README.md) explains the terms. The step refuses terms
+made with another `correction:` block, from a base run or target files that have changed, or
+for another grid. It also refuses terms from a monitor target, whose corrected field is the
+fused surface that aphiam-M3 keeps out of this step.
 
 Without a `correction:` block the step runs on raw InMAP PM2.5 and warns. That concentration
 is in-region PM2.5 in each scenario (from the region's own emissions), not total ambient
@@ -85,7 +86,9 @@ differentiable at T: the same value and the same growth rate on both sides.
 ```text
 G(t)       GCAM's national population, a monotone cubic (PCHIP) on ln G through its model years
 g          d ln G/dt at T
-s_i        ln B_i(T) − ln B_i(T−1), series i's own log growth over its last year
+T'         the baseline's population year before T
+s_i        [ln B_i(T) − ln B_i(T')] / (T − T'), series i's own log growth a year over the
+           baseline's last step
 
 ln P_i(t)  = ln B_i(T) + [ln G(t) − ln G(T)] + (s_i − g) τ (1 − exp(−(t − T)/τ))
 ```
@@ -112,8 +115,19 @@ in the year before T has no growth of its own and follows GCAM's from the start.
 How this meets the population option:
 
 - `gcam` (the default) uses only the joined series' split, times GCAM's total, as before T.
+  The national total is exactly GCAM's, and N(t) changes nothing.
 - `baseline` uses the joined series as they are, so its total moves from the baseline's to
   GCAM's. Past T it needs GCAM's population too.
+
+Both sources assume the baseline's age bands cover every age, since GCAM's total counts
+everyone. A baseline with only some ages (25 and over, say) would, with `baseline`, have its
+total pulled toward the whole country's.
+
+G(t) runs through the model years the run lists (`gcam.years` in the region config), because
+the activity step reads GCAM's population only for those. So g at T, and G(t) between model
+years, depend on that list. A run that drops a period around T, or lists only 2021 and 2050,
+gets different populations past T for the same scenario. List every GCAM period from before
+T to the last year.
 
 For Korea with GCAM-KAIST's population, Sejong grows about 0.9% a year at 2042 while GCAM
 falls about 0.5%. Joined, Sejong keeps growing until 2048 and then falls with GCAM. The

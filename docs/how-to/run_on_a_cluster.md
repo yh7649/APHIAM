@@ -2,10 +2,9 @@
 
 Korea at aphiam-R5 is 2 scenarios x 17 years (2021, then every five years to 2100) = 34
 InMAP simulations. On a Mac each one takes hours, so 34 of them tie up a laptop for more than
-a week. On Princeton's Della they run side by
-side as one Slurm job array. This guide is the step-by-step for Della. Everything runs from
-the APHIAM checkout on the laptop, and APHIAM logs in to Della for you with `ssh` and
-`rsync`.
+a week. On Princeton's Della they run side by side as one Slurm job array. This guide is the
+step-by-step for Della. Everything runs from the APHIAM checkout on the laptop, and APHIAM
+logs in to Della for you with `ssh` and `rsync`.
 
 ## One-time setup
 

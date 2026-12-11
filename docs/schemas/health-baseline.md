@@ -44,16 +44,17 @@ One feature per unit, polygons with a coordinate reference system.
 |---|---|---|
 | `admin_id` | yes | a unit of `admin_units` |
 | `year` | yes | calendar year |
-| `age_band` | yes | `<low>-<high>` or `<low>+`, e.g. `30-34`, `80+`, with the same bands in every year |
+| `age_band` | yes | `<low>-<high>` or `<low>+`, e.g. `30-34`, `80+`, with the same bands in every year, covering every age from 0 |
 | `population` | yes | persons |
 | `source` | no | e.g. `registered` (registered population), `projected`, or how a gap was filled. APHIAM never reads it, so a package may rename its values in a release of its own, without a new schema version |
 
-Every year must cover every unit. APHIAM uses the shares, multiplied by GCAM's national
-population, unless the user chooses the baseline's own counts. For a model year the
-baseline lacks, APHIAM uses the latest year before it. Past the last year, each unit and age
-band starts from its value and growth over the last two years and moves to GCAM's growth
-(`src/aphiam/health/README.md`), so projections should reach as far as possible and end
-with two consecutive years.
+Every year must cover every unit and every age, even ages no CRF uses, because APHIAM
+matches the bands' total to GCAM's population of the whole country. APHIAM uses the shares,
+multiplied by GCAM's national population, unless the user chooses the baseline's own counts.
+For a model year the baseline lacks, APHIAM uses the latest year before it. Past the last
+year, each unit and age band starts from its value and its growth a year over the step from
+the year before, and moves to GCAM's growth (`src/aphiam/health/README.md`). So projections
+should reach as far as possible, and their last two years are best consecutive.
 
 ## `mortality.csv`
 

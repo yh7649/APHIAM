@@ -5,12 +5,13 @@
 - ``figures/avoided_deaths.png``: avoided deaths against the reference, with the CRF's range.
 - ``figures/exposure.png``: population-weighted PM2.5, bias-corrected when the health step
   applied a correction (its title says which).
+- ``figures/avoided_deaths_map_<scenario>_<year>.png``: avoided deaths per 100,000 people by
+  admin unit in the last year.
 
 When the health step applied a correction, the tables keep the deaths and PM2.5 from raw
 InMAP beside the corrected ones (``deaths_raw``, ``avoided_deaths_raw``, ``TotalPM25_raw``),
-and both figures draw them as dashed lines (aphiam-M8, correction-term-constant-to-2100).
-- ``figures/avoided_deaths_map_<scenario>_<year>.png``: avoided deaths per 100,000 people by
-  admin unit in the last year.
+and the avoided-deaths and exposure figures draw them as dashed lines (aphiam-M8,
+correction-term-constant-to-2100).
 """
 
 from __future__ import annotations

@@ -238,16 +238,16 @@ def test_an_external_inmap_output_can_be_the_base(tmp_path: Path) -> None:
 def test_a_regridded_table_on_the_run_grid_is_a_target(tmp_path: Path) -> None:
     regridded_rows(
         CELLS, {2019: [20.0, 30.0, 25.0, np.nan], 2020: [20.0, 30.0, 25.0, np.nan]}
-    ).to_csv(tmp_path / "satellite_InMAP_grid.csv", index=False)
+    ).to_csv(tmp_path / "regridded_satellite.csv", index=False)
     block = _block()
     block["target"] = {
         "kind": "regridded_csv",
         "files_dir": str(tmp_path),
-        "file_pattern": "*InMAP_grid*.csv",
+        "file_pattern": "regridded_*.csv",
         "years": [2019, 2020],
         "min_valid_share": 0.0,
     }
-    files = {year: [tmp_path / "satellite_InMAP_grid.csv"] for year in (2019, 2020)}
+    files = {year: [tmp_path / "regridded_satellite.csv"] for year in (2019, 2020)}
     manifest = _build(tmp_path, block, files=files)
     terms = gpd.read_file(tmp_path / "correction" / "terms.gpkg")
     assert terms["term"].tolist()[:3] == pytest.approx([15.0, 20.0, 17.0])

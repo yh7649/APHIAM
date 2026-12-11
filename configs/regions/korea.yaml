@@ -9,7 +9,9 @@ gcam:
   # every five-year period to the scenarios' last (aphiam-R5,
   # korea-years-2021-on-five-year-steps). A scenario that lacks one of them stops the run
   # after the activity step, with the missing years named. For scenarios that end sooner,
-  # end this list at their last period.
+  # end this list at their last period, but drop no period in between: past the health
+  # baseline's last year (2042) the population follows a curve through these years
+  # (aphiam-H7).
   region: South Korea
   years: [2021, 2025, 2030, 2035, 2040, 2045, 2050, 2055, 2060, 2065, 2070, 2075, 2080, 2085,
           2090, 2095, 2100]

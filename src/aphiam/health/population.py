@@ -19,6 +19,7 @@ past T:
 
 - ``gcam`` takes only their shares and multiplies them by GCAM's total, as it does before T.
 - ``baseline`` takes them as they are, so its total moves from the baseline's to GCAM's.
+  This assumes the baseline's age bands cover every age, as GCAM's total does.
 
 Either way the population is continuous at T, with no step and no kink. Years at or before T
 are as above.
@@ -48,7 +49,11 @@ SERIES = ["admin_id", "age_band"]
 
 
 def gcam_curve(totals: Mapping[int, float]) -> PchipInterpolator:
-    """ln of GCAM's national population, a monotone cubic through its model years."""
+    """ln of GCAM's national population, a monotone cubic through its model years.
+
+    ``totals`` holds only the years the run lists (``gcam.years``), so the curve, and the
+    join past the baseline's last year, change when that list drops a period.
+    """
     points = sorted((int(year), float(value)) for year, value in totals.items())
     if len(points) < 2 or any(value <= 0 for _, value in points):
         raise ValueError("GCAM's population needs positive values for two or more years")
@@ -71,7 +76,8 @@ def join_to_gcam(
 
         ln P_i(t) = ln B_i(T) + ln G(t) − ln G(T) + (s_i − g) τ (1 − exp(−(t − T)/τ))
 
-    where s_i is its own log growth over the baseline's last step. The national target is::
+    where s_i is its own log growth a year over the baseline's last step (from the year before
+    T, whatever the gap). The national target is::
 
         ln N(t) = ln G(t) + (a + b (t − T)) exp(−(t − T)/τ)
         a = ln B_N(T) − ln G(T),  b = s_N − g + a/τ,  s_N = Σ B_i(T) s_i / B_N(T)

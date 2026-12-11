@@ -125,3 +125,15 @@ def test_methods_say_when_population_was_joined_to_gcam(tmp_path: Path) -> None:
         "started from its own value and growth and moved to GCAM's population growth with a "
         "time constant of 10 years" in build_methods(tmp_path)["paragraph"]
     )
+    # With the gcam source (the default) the total is GCAM's exactly.
+    paragraph = build_methods(tmp_path)["paragraph"]
+    assert "its share of the population was multiplied by GCAM's national total" in paragraph
+    assert "converges to GCAM's" not in paragraph
+    (health / "manifest.json").write_text(
+        json.dumps(
+            manifest | {"population_joined_to_gcam": joined, "population_source": "baseline"}
+        )
+    )
+    paragraph = build_methods(tmp_path)["paragraph"]
+    assert "scaled to a national total that converges to GCAM's" in paragraph
+    assert "multiplied by GCAM's national total" not in paragraph

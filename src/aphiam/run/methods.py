@@ -330,7 +330,12 @@ def build_methods(run_dir: Path, region: Region | None = None) -> dict[str, Any]
                 f"After {joined['after_year']}, the health baseline's last population year, "
                 "each unit and age band started from its own value and growth and moved to "
                 f"GCAM's population growth with a time constant of {joined['tau_years']:g} "
-                "years, scaled to a national total that converges to GCAM's."
+                "years, "
+                + (
+                    "and its share of the population was multiplied by GCAM's national total."
+                    if population == "gcam"
+                    else "scaled to a national total that converges to GCAM's."
+                )
             )
         sentences.append(
             "Baseline mortality rates for future model years are held at the latest year the "

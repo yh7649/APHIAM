@@ -285,7 +285,8 @@ def run_health(
         years_used[f"{scenario} {year}"] = {
             "population_year": population_year,
             "mortality_year": mortality_year,
-            "gcam_population": total,
+            # GCAM's figure is the total used only with the gcam source.
+            "gcam_population": total if population_source == "gcam" else None,
         }
     inputs = pd.concat(rows, ignore_index=True)
 

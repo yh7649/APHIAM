@@ -214,6 +214,24 @@ def test_health_step_needs_gcam_population_unless_told_otherwise(
     assert json.loads(manifest.read_text())["warnings"]
 
 
+def test_years_used_records_gcam_population_only_when_it_is_the_total_used(
+    tmp_path: Path, monkeypatch
+) -> None:
+    activity = _run(tmp_path, monkeypatch)
+    baseline = load_baseline(_baseline(tmp_path / "baseline"))
+    for source, expected in (("gcam", 400.0), ("baseline", None)):
+        manifest = assess.run_health(
+            tmp_path / "run_jobs.json",
+            activity,
+            baseline,
+            tmp_path / source,
+            reference="ref",
+            population_source=source,
+        )
+        used = json.loads(manifest.read_text())["years_used"]["ref 2030"]
+        assert used["gcam_population"] == expected
+
+
 def test_check_package_warns_on_a_crf_role_other_than_primary_or_sensitivity(
     tmp_path: Path,
 ) -> None:
