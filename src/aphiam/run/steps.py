@@ -282,21 +282,27 @@ def activity(region: Region, options: RunOptions) -> None:
     except ScenarioError as error:
         raise ProviderError(str(error)) from error
     check_activity_years(manifest, region)
+    years = scenario_years(manifest)
     path = options.run_dir / RECORD_FILENAME
     existing = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    # "years" is gcam.years, the periods read. Each scenario's own model years are recorded
+    # with it, since a scenario can end before the last listed period (aphiam-R5).
     existing["activity"] = {
         key: manifest[key] for key in ("schema", "producer", "gcam_region", "years")
     } | {
         "power_sector": power,
         "gcam_emissions": mass == "gcam",
         "scenarios": {
-            s["label"]: {"source": s["source"], "source_sha256": s["source_sha256"]}
+            s["label"]: {
+                "source": s["source"],
+                "source_sha256": s["source_sha256"],
+                "years": years[str(s["label"])],
+            }
             for s in manifest["scenarios"]
         },
     }
     options.run_dir.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(existing, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    years = scenario_years(manifest)
     for scenario in manifest["scenarios"]:
         state = "cached" if scenario["cached"] else "read"
         own = years[str(scenario["label"])]
@@ -712,7 +718,7 @@ def correct(region: Region, options: RunOptions) -> None:
 
 
 def health(region: Region, options: RunOptions) -> None:
-    from aphiam.health.assess import UNCORRECTED_WARNING, run_health
+    from aphiam.health.assess import UNCORRECTED_WARNING, run_health, unmatched_warning
     from aphiam.health.baseline import load_baseline
     from aphiam.health.population import BASELINE_WARNING, DEFAULT_SOURCE
 
@@ -740,6 +746,8 @@ def health(region: Region, options: RunOptions) -> None:
     written = json.loads(manifest.read_text(encoding="utf-8"))
     if not written.get("inmap_converged", True):
         print(f"warning: {written['inmap_note']}")
+    if written.get("years_without_reference"):
+        print(f"warning: {unmatched_warning(written['years_without_reference'], reference)}")
     print(f"health outputs in {manifest.parent}")
 
 

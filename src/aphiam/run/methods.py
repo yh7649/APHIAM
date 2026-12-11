@@ -244,6 +244,77 @@ def _correction_sentence(correction: dict[str, Any] | None) -> str:
     return sentence
 
 
+# aphiam-R5 (korea-years-2021-on-five-year-steps)
+def _years_phrase(activity: dict[str, Any]) -> str:
+    """The model years, from each scenario's own list when the run record has one.
+
+    Scenarios can end at different periods, so gcam.years (the periods read) is only the
+    fallback for records written before each scenario's years were kept.
+    """
+    entries = activity.get("scenarios") or {}
+    listed = [int(year) for year in activity.get("years") or []]
+    own = {
+        label: [int(year) for year in (entry or {}).get("years") or listed]
+        for label, entry in entries.items()
+    }
+    if not own:
+        return f" in {', '.join(str(y) for y in listed)}" if listed else ""
+    every = sorted({year for years in own.values() for year in years})
+    if not every:
+        return ""
+    phrase = f" in {', '.join(str(y) for y in every)}"
+    if len({tuple(years) for years in own.values()}) > 1:
+        ends = ", ".join(
+            f"{label} to {years[-1]}" for label, years in sorted(own.items()) if years
+        )
+        phrase += f" (each scenario to its own last period: {ends})"
+    return phrase
+
+
+# aphiam-H6 (mortality-held-at-latest-year)
+def _mortality_sentence(years_used: dict[str, Any]) -> str:
+    """Say which baseline mortality year each model year used, when any is not its own."""
+    if not years_used:
+        return ""
+    later, earlier = False, False
+    for key, used in years_used.items():
+        year = int(str(key).rsplit(" ", 1)[-1])
+        mortality_year = (used or {}).get("mortality_year")
+        if mortality_year is None:
+            continue
+        later = later or int(mortality_year) < year
+        earlier = earlier or int(mortality_year) > year
+    if not later and not earlier:
+        return "Each model year used the health baseline's mortality rates for that year."
+    parts = []
+    if later:
+        parts.append(
+            "Baseline mortality rates for a model year the health baseline lacks are those of "
+            "the latest year before it that the baseline has."
+        )
+    if earlier:
+        parts.append(
+            "A model year before the health baseline's first year uses its first year's "
+            "mortality rates."
+        )
+    return " ".join(parts)
+
+
+def _unmatched_sentence(unmatched: dict[str, Any], reference: str) -> str:
+    """Name the scenario-years with deaths but no avoided deaths, for want of the reference."""
+    parts = [
+        f"{label} in {', '.join(str(y) for y in years)}"
+        for label, years in sorted(unmatched.items())
+        if years
+    ]
+    if not parts:
+        return ""
+    return (
+        f" {reference!r} has no simulation for some years other scenarios run to, so there are "
+        f"deaths but no avoided deaths for {' and '.join(parts)}."
+    )
+
+
 def build_methods(run_dir: Path, region: Region | None = None) -> dict[str, Any]:
     """The paragraph, the bibliography and what they were built from."""
     record = _read_json(run_dir / "run_record.json")
@@ -253,7 +324,6 @@ def build_methods(run_dir: Path, region: Region | None = None) -> dict[str, Any]
     providers = record.get("providers") or {}
     region_name = region.label if region is not None else str(record.get("region") or "the region")
     gcam_region = activity.get("gcam_region") or region_name
-    years = activity.get("years") or []
     scenarios = sorted((activity.get("scenarios") or {}).keys())
     reference = options.get("reference_scenario") or health.get("reference_scenario") or "ref"
     population = options.get("population") or health.get("population_source") or "gcam"
@@ -269,7 +339,7 @@ def build_methods(run_dir: Path, region: Region | None = None) -> dict[str, Any]
     sentences.append(
         f"We estimated the air quality and health impacts of {len(scenarios) or 'the'} GCAM "
         f"scenarios ({', '.join(scenarios)}) for {gcam_region}"
-        + (f" in {', '.join(str(y) for y in years)}" if years else "")
+        + _years_phrase(activity)
         + f" with APHIAM {__version__} [1], comparing every scenario with {reference!r}."
     )
     order = {"emissions": 0, "health": 1, "air_quality": 2}
@@ -337,10 +407,9 @@ def build_methods(run_dir: Path, region: Region | None = None) -> dict[str, Any]
                     else "scaled to a national total that converges to GCAM's."
                 )
             )
-        sentences.append(
-            "Baseline mortality rates for future model years are held at the latest year the "
-            "health baseline has."
-        )
+        mortality = _mortality_sentence(health.get("years_used") or {})
+        if mortality:
+            sentences.append(mortality)
     if complete:
         names = [
             f"{row['label']}" + (" (primary)" if row["crf_id"] == primary else "")
@@ -353,6 +422,7 @@ def build_methods(run_dir: Path, region: Region | None = None) -> dict[str, Any]
             + " Avoided deaths are the reference scenario's attributable deaths minus the "
             "scenario's, in the same year and area, with the range given by the 95% confidence "
             "interval of the CRF coefficient (CRF uncertainty only)."
+            + _unmatched_sentence(health.get("years_without_reference") or {}, reference)
         )
     if levels:
         sentences.append(f"Results are reported by {', '.join(levels)}.")

@@ -46,7 +46,8 @@ Either way, rerun the Korea example and say what changed in the release notes.
 
 ## 3. Update the metadata
 
-1. The version in `pyproject.toml` and `CITATION.cff`.
+1. The version in `pyproject.toml`, `CITATION.cff` and `src/aphiam/__init__.py` (`__version__`,
+   which the methods paragraph and the cluster folders print).
 2. `README.md`, `docs/regions.md`, `docs/project/authors.md`,
    `docs/project/data_provenance.md` where contributors, sources, methods or terms changed.
 3. `docs/roadmap.md`. Delete finished items (Git keeps them) and add what the release revealed.
@@ -54,8 +55,8 @@ Either way, rerun the Korea example and say what changed in the release notes.
 ## 4. Tag and publish
 
 ```bash
-git tag -a v0.3.0 -m "APHIAM v0.3.0"
-git push origin v0.3.0
+git tag -a vX.Y.Z -m "APHIAM X.Y.Z"
+git push origin vX.Y.Z
 ```
 
 Create a GitHub release from the tag. Its notes say what changed for users, every upstream

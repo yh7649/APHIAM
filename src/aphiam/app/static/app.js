@@ -694,14 +694,17 @@
       const scenarioRows = a.scenarios.map((s) => {
         const pop = s.population_thousands || {};
         const years = Object.keys(pop).sort();
-        return `<tr><td><strong>${esc(s.label)}</strong></td><td>${esc(s.scenario_name || "")}</td><td>${esc(s.kind)} <span class="mono small muted">${esc(s.source || "")}</span></td><td class="num">${num(s.rows)}</td><td>${esc((s.years_found || []).join(", "))}${(s.years_missing || []).length ? ` <span class="status warn">missing ${esc(s.years_missing.join(", "))}</span>` : ""}</td><td class="num">${years.length ? `${num(pop[years[0]] * 1000)} → ${num(pop[years[years.length - 1]] * 1000)}` : ""}</td></tr>`;
+        // A scenario runs to its own last period, so only a listed year before it is a gap.
+        const last = (s.model_years || []).slice(-1)[0];
+        const gaps = (s.years_missing || []).filter((y) => last === undefined || y < last);
+        return `<tr><td><strong>${esc(s.label)}</strong></td><td>${esc(s.scenario_name || "")}</td><td>${esc(s.kind)} <span class="mono small muted">${esc(s.source || "")}</span></td><td class="num">${num(s.rows)}</td><td>${esc((s.model_years || s.years_found || []).join(", "))}${gaps.length ? ` <span class="status warn">missing ${esc(gaps.join(", "))}</span>` : ""}</td><td class="num">${years.length ? `${num(pop[years[0]] * 1000)} → ${num(pop[years[years.length - 1]] * 1000)}` : ""}</td></tr>`;
       }).join("");
       const shown = t.rows.slice(0, 500);
       const tableRows = shown.map((row) => `<tr><td>${esc(row.sector_type)}</td><td>${esc(row.sector)}</td><td>${esc(row.flow)}: ${esc(row.flow_name)}</td><td class="small">${esc(row.unit)}</td>${t.years.map((y) => `<td class="num">${num(row[String(y)])}</td>`).join("")}</tr>`).join("");
       return `
       <div class="card">
         <h2>Scenarios read from GCAM</h2>
-        <p class="muted small">${esc(a.gcam_region || "")}, ${esc((a.years || []).join(", "))}. Population is GCAM's, from the first to the last year.</p>
+        <p class="muted small">${esc(a.gcam_region || "")}, model years ${esc((a.years || []).join(", "))}, each scenario to its own last period. Population is GCAM's, from the first to the last year.</p>
         <table><thead><tr><th>Label</th><th>GCAM scenario</th><th>Source</th><th class="num">Rows</th><th>Years</th><th class="num">Population</th></tr></thead><tbody>${scenarioRows}</tbody></table>
       </div>
       <div class="card">

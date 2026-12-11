@@ -32,6 +32,7 @@ def run_dir(tmp_path: Path) -> Path:
 def test_activity_lists_scenarios_and_sums_by_sector(run_dir: Path) -> None:
     summary = outputs.activity_summary(run_dir)
     assert summary["exists"] and {s["label"] for s in summary["scenarios"]} == {"ref", "nz"}
+    assert all(s["model_years"] == summary["years"] for s in summary["scenarios"])
     table = outputs.activity_table(run_dir, "ref")
     assert table["years"] == demo.YEARS and table["rows"]
     assert {"sector_type", "sector", "flow", "unit", "2050"} <= set(table["rows"][0])

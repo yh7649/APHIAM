@@ -76,12 +76,20 @@ def activity_summary(run_dir: Path) -> dict[str, Any]:
         "note",
         "table",
     )
+    from aphiam.run.steps import scenario_years
+
+    # Each scenario runs to its own last period (aphiam-R5): "years" is every model year of
+    # any scenario, and "model_years" each scenario's own.
+    own = scenario_years(manifest)
     return {
         "exists": True,
         "gcam_region": manifest.get("gcam_region"),
-        "years": manifest.get("years") or [],
+        "years": sorted({year for years in own.values() for year in years}),
         "created_at_utc": manifest.get("created_at_utc"),
-        "scenarios": [{key: s.get(key) for key in keys} for s in manifest.get("scenarios", [])],
+        "scenarios": [
+            {key: s.get(key) for key in keys} | {"model_years": own.get(str(s.get("label")), [])}
+            for s in manifest.get("scenarios", [])
+        ],
     }
 
 

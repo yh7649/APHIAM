@@ -231,6 +231,33 @@ def avoided(deaths: pd.DataFrame, reference: str) -> pd.DataFrame:
     return out
 
 
+# aphiam-R5 (korea-years-2021-on-five-year-steps)
+def years_without_reference(exposures: pd.DataFrame, reference: str) -> dict[str, list[int]]:
+    """Each other scenario's years the reference has no simulation for.
+
+    Scenarios can end at different periods. A year past the reference's last one still gets
+    deaths, but ``avoided`` has nothing to compare it with, so it gets no avoided deaths.
+    """
+    pairs = exposures[["scenario", "year"]].drop_duplicates()
+    covered = set(pairs.loc[pairs["scenario"].eq(reference), "year"].astype(int))
+    out: dict[str, list[int]] = {}
+    for scenario, group in pairs.loc[~pairs["scenario"].eq(reference)].groupby("scenario"):
+        years = sorted(int(year) for year in group["year"] if int(year) not in covered)
+        if years:
+            out[str(scenario)] = years
+    return out
+
+
+def unmatched_warning(unmatched: dict[str, list[int]], reference: str) -> str:
+    """The warning for scenario-years with deaths but no avoided deaths."""
+    named = ", ".join(f"{label} {years}" for label, years in sorted(unmatched.items()))
+    return (
+        f"the reference scenario {reference!r} has no simulation for {named}, so those years "
+        "have deaths but no avoided deaths. Choose a reference that runs to every other "
+        "scenario's last period to compare them."
+    )
+
+
 def run_health(
     job_manifest: Path,
     activity_dir: Path,
@@ -320,6 +347,7 @@ def run_health(
         unit_deaths, baseline, ["crf_id", "scenario", "year"], death_columns(unit_deaths)
     )
     avoided_table = avoided(death_table, reference)
+    unmatched = years_without_reference(exposures, reference)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     paths = {
@@ -347,7 +375,9 @@ def run_health(
             else None
         ),
         "warnings": ([BASELINE_WARNING] if population_source == "baseline" else [])
-        + ([UNCORRECTED_WARNING] if correction is None else []),
+        + ([UNCORRECTED_WARNING] if correction is None else [])
+        + ([unmatched_warning(unmatched, reference)] if unmatched else []),
+        "years_without_reference": unmatched,
         "correction": correction_record(correction, clamped),
         "inmap_converged": iterations == 0,
         "inmap_note": (

@@ -137,3 +137,74 @@ def test_methods_say_when_population_was_joined_to_gcam(tmp_path: Path) -> None:
     paragraph = build_methods(tmp_path)["paragraph"]
     assert "scaled to a national total that converges to GCAM's" in paragraph
     assert "multiplied by GCAM's national total" not in paragraph
+
+
+def test_methods_give_each_scenario_its_own_last_year(tmp_path: Path) -> None:
+    """aphiam-R5: a scenario that ends before the last listed period is not said to run to it."""
+    import json
+
+    from aphiam.run.methods import build_methods
+
+    listed = [2021, 2050, 2075, 2100]
+    record = {
+        "activity": {
+            "gcam_region": "South Korea",
+            "years": listed,
+            "scenarios": {"ref": {"years": [2021, 2050]}, "nz": {"years": [2021, 2050]}},
+        }
+    }
+    (tmp_path / "run_record.json").write_text(json.dumps(record))
+    paragraph = build_methods(tmp_path)["paragraph"]
+    assert "for South Korea in 2021, 2050 with APHIAM" in paragraph
+    assert "2100" not in paragraph
+    record["activity"]["scenarios"]["ref"]["years"] = listed
+    (tmp_path / "run_record.json").write_text(json.dumps(record))
+    paragraph = build_methods(tmp_path)["paragraph"]
+    assert (
+        "in 2021, 2050, 2075, 2100 (each scenario to its own last period: nz to 2050, "
+        "ref to 2100)" in paragraph
+    )
+    # A record from before each scenario's years were kept falls back to gcam.years.
+    record["activity"]["scenarios"] = {"ref": {}, "nz": {}}
+    (tmp_path / "run_record.json").write_text(json.dumps(record))
+    assert "in 2021, 2050, 2075, 2100 with APHIAM" in build_methods(tmp_path)["paragraph"]
+
+
+def test_methods_say_mortality_is_held_only_when_it_was(tmp_path: Path) -> None:
+    import json
+
+    from aphiam.run.methods import build_methods
+
+    health = tmp_path / "health"
+    health.mkdir()
+    manifest = {"health_baseline": {"admin_units": 2, "admin_level": "district"}}
+    own = {"ref 2021": {"mortality_year": 2021}, "ref 2100": {"mortality_year": 2100}}
+    (health / "manifest.json").write_text(json.dumps(manifest | {"years_used": own}))
+    paragraph = build_methods(tmp_path)["paragraph"]
+    assert "Each model year used the health baseline's mortality rates for that year" in paragraph
+    assert "latest year before it" not in paragraph
+    held = own | {"ref 2100": {"mortality_year": 2050}}
+    (health / "manifest.json").write_text(json.dumps(manifest | {"years_used": held}))
+    paragraph = build_methods(tmp_path)["paragraph"]
+    assert "those of the latest year before it that the baseline has" in paragraph
+    assert "for that year" not in paragraph
+
+
+def test_methods_name_years_with_no_reference_to_compare_with(tmp_path: Path) -> None:
+    import json
+
+    from aphiam.run.methods import build_methods
+
+    health = tmp_path / "health"
+    health.mkdir()
+    crfs = "crf_id,label,status\nkrewski,Krewski,complete\n"
+    (health / "crf_status.csv").write_text(crfs)
+    manifest = {"reference_scenario": "ref", "years_without_reference": {}}
+    (health / "manifest.json").write_text(json.dumps(manifest))
+    assert "no avoided deaths" not in build_methods(tmp_path)["paragraph"]
+    manifest["years_without_reference"] = {"nz": [2075, 2100]}
+    (health / "manifest.json").write_text(json.dumps(manifest))
+    assert (
+        "'ref' has no simulation for some years other scenarios run to, so there are deaths "
+        "but no avoided deaths for nz in 2075, 2100." in build_methods(tmp_path)["paragraph"]
+    )

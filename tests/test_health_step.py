@@ -246,3 +246,22 @@ def test_check_package_warns_on_a_crf_role_other_than_primary_or_sensitivity(
     )
     warnings = check_package(directory)["warnings"]
     assert any("specification_role holds ['korea_lower_sensitivity']" in w for w in warnings)
+
+
+def test_years_past_the_reference_are_named_not_dropped_silently() -> None:
+    """aphiam-R5: a scenario can run past the reference's last period, with no comparison."""
+    exposures = pd.DataFrame(
+        {
+            "scenario": ["ref", "ref", "nz", "nz", "nz", "nz"],
+            "year": [2021, 2050, 2021, 2050, 2075, 2100],
+            "admin_id": ["R-W"] * 6,
+        }
+    )
+    unmatched = assess.years_without_reference(exposures, "ref")
+    assert unmatched == {"nz": [2075, 2100]}
+    assert assess.years_without_reference(exposures, "nz") == {}
+    warning = assess.unmatched_warning(unmatched, "ref")
+    assert "'ref' has no simulation for nz [2075, 2100]" in warning
+    deaths = exposures.assign(level="region", area_id="R", area_name="R", crf_id="c", deaths=1.0)
+    compared = assess.avoided(deaths.drop(columns="admin_id"), "ref")
+    assert sorted(compared["year"]) == [2021, 2050]

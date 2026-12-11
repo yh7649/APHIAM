@@ -183,6 +183,11 @@ at the lower and the upper `β`. In `avoided_deaths.csv`, `_ci_low` and `_ci_hig
 the low β" and "at the high β", so where avoided deaths are negative (a co-harm) `_ci_low` is
 above the central value. They are not ordered bounds.
 
+Scenarios can end at different periods (aphiam-R5). A scenario-year the reference has no
+simulation for still gets its deaths, but no avoided deaths. The step warns, names those
+years in its manifest (`years_without_reference`) and the methods paragraph says so. A
+reference that runs to every other scenario's last period avoids this.
+
 ## 6. Levels
 
 Everything is reported at the baseline's own admin level (`district` for Korea), at each
@@ -197,7 +202,7 @@ Concentrations are averaged over the population of the model year.
 | `deaths.csv` | level, area, CRF, scenario, year: attributable deaths, lower, upper, and `deaths_raw` (central, from raw InMAP) when a correction ran |
 | `avoided_deaths.csv` | level, area, CRF, year, reference, scenario: avoided deaths, lower, upper, and `avoided_deaths_raw` when a correction ran |
 | `crf_status.csv` | each CRF: complete, or blocked and why |
-| `manifest.json` | the options, the baseline and GCAM years used for every scenario-year, the year after which population is joined to GCAM's (`population_joined_to_gcam`, null when no model year is past it), whether InMAP converged, and `correction`: the correction applied (form, target, base run, counts, cells set to zero in each scenario-year), or null with a warning |
+| `manifest.json` | the options, the baseline and GCAM years used for every scenario-year, the year after which population is joined to GCAM's (`population_joined_to_gcam`, null when no model year is past it), the scenario-years with no reference year to compare with (`years_without_reference`), whether InMAP converged, and `correction`: the correction applied (form, target, base run, counts, cells set to zero in each scenario-year), or null with a warning |
 
 ## Not yet included
 
