@@ -1,6 +1,6 @@
 # Glossary
 
-First drafted 2026-11-16. Its terms and the renames that follow from them were adopted on 2026-12-02. APHIAM, nzk-emissions, nzk-airquality, nzk-health and nzk-paper share it.
+First drafted 2026-11-16. Its terms and the renames that follow from them were adopted on 2026-12-02. APHIAM, nzk-emissions, nzk-airquality, nzk-health and the project's paper share it.
 
 ## Purpose and rules
 
@@ -1129,7 +1129,7 @@ Korea is APHIAM's working example. These terms name Korean institutions, data an
 *Instead of:* harmonized power plant dataset and plant panel. Also placeholder (for a pre-activity row).\
 *Note:* the annual plant-level panel (the "frankenstein" panel of docs/3_kepco_dataset.md) is a separate, older dataset that this panel replaces. Call it the annual plant-level panel.
 
-<a id="kepco-annual-emission-factor-tables"></a>**KEPCO annual emission factor tables**: The annual tables of KEPCO emission factors by fuel, technology, year and screening rule (national and by province) that feed nzk-emissions' own factors and checks. The editable workbook adds sheets for MACRO, the NZK-APHIAM power-sector model in development.\
+<a id="kepco-annual-emission-factor-tables"></a>**KEPCO annual emission factor tables**: The annual tables of KEPCO emission factors by fuel, technology, year and screening rule (national and by province) that feed nzk-emissions' own factors and checks. The editable workbook adds sheets for MACRO, a power-sector model in development.\
 *Instead of:* handoff, handoff tables, MACRO tables (for the general tables), soft-linked.
 
 <a id="external-plausibility-check"></a>**external plausibility check** (KEPCO emission factors): Comparing KEPCO emission factors with published Korean and international values (`docs/3_kepco_validation.md`, `make kepco-validate`). It is a QC check of the factors, not a validation and not a screen.\

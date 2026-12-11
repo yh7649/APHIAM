@@ -175,5 +175,5 @@ you use APHIAM, cite it with [`CITATION.cff`](CITATION.cff).
 
 `make check` formats, lints and runs the tests. [`AGENTS.md`](AGENTS.md) holds the
 conventions.
-APHIAM was separated from the NZK-APHIAM research repository, which keeps the Korea-specific
-research history.
+APHIAM was separated from a research repository, which keeps the Korea-specific research
+history privately.
