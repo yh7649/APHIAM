@@ -38,12 +38,15 @@ def test_unkept_intermediates_go_once_a_later_step_read_them(tmp_path: Path) -> 
 
 
 def test_estimate_scales_with_scenario_years_and_suggests_a_cluster() -> None:
-    short = run.estimate(2)
-    assert short["minutes"] == 60 and not short["suggest_cluster"]
+    short = run.estimate(1, workers=4)
+    assert short["minutes"] == 75 and not short["suggest_cluster"]
+    assert short["text"] == "about 1.2 hours"
+    two = run.estimate(2)
+    assert two["minutes"] == 600 and two["suggest_cluster"]
+    assert two["text"] == "about 10.0 hours"
     long = run.estimate(16, workers=1)
-    assert long["minutes"] == 480 and long["suggest_cluster"]
-    assert "8.0 hours" in long["text"]
-    assert run.estimate(16, workers=4)["minutes"] == 120
+    assert long["minutes"] == 4800 and "3.3 days" in long["text"]
+    assert run.estimate(16, workers=4)["minutes"] == 1200
 
 
 def test_cluster_submit_mode_is_offered_but_in_development(tmp_path: Path) -> None:

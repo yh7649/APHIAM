@@ -68,8 +68,8 @@ hashes, the package's pin, its command (with any `gcam_mass_args`) and each plug
 and installed commit. The health baseline and monitor data are reused while the pinned
 release is unchanged. The log says `reusing` or `Reused` when that happens.
 
-**Time.** Before the InMAP step runs, APHIAM estimates its time (scenario-years × about 30
-minutes, divided by `--workers`) and suggests a cluster when that comes to hours or more.
+**Time.** Before the InMAP step runs, APHIAM estimates its time (scenario-years × about 5
+hours, divided by `--workers`) and suggests a cluster when that comes to hours or more.
 `--cluster folder` writes the InMAP jobs as a folder for a Slurm cluster
 (`configs/clusters/<name>.yaml`, named by `--cluster-config`, default `della`), and the run
 stops there. `aphiam cluster run` copies it to the cluster and submits it, and `aphiam

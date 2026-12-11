@@ -75,8 +75,10 @@ READS = {
     "compare": ("inmap",),
     "report": (),
 }
-# About how long one InMAP simulation of one scenario-year takes to convergence.
-MINUTES_PER_INMAP_RUN = 30
+# About how long one InMAP simulation of one scenario-year takes to convergence. Korea's
+# reference 2021 took 30,259 iterations, about 0.58 s each on a 14-core laptop, so about
+# five hours (2026-12-11).
+MINUTES_PER_INMAP_RUN = 300
 # From this long, the time estimate suggests a cluster.
 CLUSTER_SUGGESTION_MINUTES = 120
 CLUSTER_MODES = ("submit", "folder")

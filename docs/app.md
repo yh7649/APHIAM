@@ -97,7 +97,7 @@ for the release after v1.
        reused because nothing that fed it changed, the log says so.
    - **Steps.** Each step is a button (activity, emissions, inmap, correct, health, compare,
      report, and all) showing its exact command, with a live log and a cancel.
-   - **Time.** Before a long run, estimate it (scenario-years × about 30 minutes per InMAP
+   - **Time.** Before a long run, estimate it (scenario-years × about 5 hours per InMAP
      run) and suggest a cluster when it comes to hours or more. The app never drives a
      cluster over SSH. The command line does (`aphiam cluster setup`, `run`, `status`,
      `fetch`). Two cluster modes:
