@@ -137,8 +137,10 @@ national total starts about 4,600 people below GCAM's at 2042 and stays within 0
 
 The baseline mortality rate of each admin unit and age band (deaths per person per year, for
 the endpoint a CRF needs) comes from the health baseline. It is the rate of the model year
-or, by the same rule as `y*`, of the nearest year before it. Most baselines hold the last
-observed year's rates constant into the future.
+or, by the same rule as `y*`, of the nearest year before it. A baseline that stops at its
+last observed year has those rates held constant into the future. Korea's (nzk-health
+v0.3.0) gives rates for every year to 2100, its 2024 rates scaled by Korea's WPP 2024 death
+rates by age band, so each model year uses its own.
 
 ## 4. Concentration-response functions and the health impact function
 

@@ -58,8 +58,8 @@ explains how to update and release APHIAM. The modeling choices are in
    the pinned data packages, and a run writes nzk-emissions' emission factor table and
    emissions bundle into the run folder. Still to do:
    - **Access.** APHIAM and all three data packages are public: nzk-emissions,
-     nzk-airquality (v0.3.1) and nzk-health (v0.2.0), and so is the KEPCO plug-in
-     (nzk-emissions-kepco, v1.0.0).
+     nzk-airquality (v0.3.1) and nzk-health (v0.3.0), and so is the KEPCO plug-in
+     (nzk-emissions-kepco, v1.0.1).
    - **Inputs.** The one-time download of nzk-emissions' inputs (item 3) becomes a "set up
      this region" step in `aphiam install` and the app's Setup screen. Each data package
      declares what it downloads (and how big) and which keys it needs. APHIAM then asks
@@ -68,12 +68,12 @@ explains how to update and release APHIAM. The modeling choices are in
    - **Outputs.** Show the emission factor table and the emissions maps in the report (and,
      after v1, the app), not only as files in the run folder.
    - **Docs.** A short guide for collaborators.
-   - **Pins.** `configs/regions/korea.yaml` pins the public nzk-emissions at v1.0.1
-     (2026-12-10), the public nzk-airquality at v0.3.1 (2026-12-11) and the public
-     nzk-health at v0.2.0 (2026-12-11). Every user gets power calibrated to CAPSS 2021,
-     because the config passes `--power-factors capss_only`, and the KEPCO plug-in is left
-     out while it does. KEPCO's factors need `--power-factors kepco` and the plug-in under
-     `plugins:` at its release's commit. The run record keeps the command and the plug-in pins.
+   - **Pins.** `configs/regions/korea.yaml` pins the public nzk-emissions at v1.2.0
+     (2026-12-11), the public nzk-airquality at v0.3.1 (2026-12-11) and the public
+     nzk-health at v0.3.0 (2026-12-11). Every user gets power calibrated to CAPSS 2021,
+     because the config passes `--power-factors capss_only`. The KEPCO plug-in is listed under
+     `plugins:` at v1.0.1 and changes no factor unless the command says `--power-factors
+     kepco` (aphiam-R3). The run record keeps the command and the plug-in pins.
 
    nzk-emissions also runs on its own (`build --scenarios`), through APHIAM's GCAM reader at
    a pinned version, so both ways in give the same results.
@@ -92,7 +92,9 @@ explains how to update and release APHIAM. The modeling choices are in
      so a county ageing faster than its province is not seen
    - projections end in 2042, and after that each district and age band follows GCAM's
      population (aphiam-H7), so a district's own trend fades over about 10 years
-   - single-year district baseline mortality rates are noisy in small districts (pool years?)
+   - single-year district baseline mortality rates are noisy in small districts (pool years?).
+     After 2024 every district keeps its 2024 rate times Korea's WPP 2024 change for its age
+     band (nzk-health v0.3.0, its health-M3), so districts do not converge or diverge
    - there are no non-accidental or NCD+LRI rates, so Byun 2024 and GEMM are blocked
 3. **Non-CO2 outputs for GCAM modelers**:
    - a comparison of GCAM's own non-CO2 emissions with the regional ones, by sector,
@@ -107,7 +109,7 @@ explains how to update and release APHIAM. The modeling choices are in
      its `docs/gcam_nonco2.md`).
    - **Runs on GCAM's own masses** (`--emissions-mass gcam`, 2026-11-11). APHIAM reads
      GCAM's non-CO2 emissions per technology, and the data package only allocates them
-     spatially. Korea declares nzk-emissions' `gcam_mass_args`, and the pinned v1.0.1
+     spatially. Korea declares nzk-emissions' `gcam_mass_args`, and the pinned v1.2.0
      accepts them, so a Korea run can use it. The config still says `mass: package`. Once
      GCAM-KAIST reads the CAPSS-based non-CO2 input files, both ways should agree in 2021.
 4. **Mortality at a coarser level than population** (province rates for every district),

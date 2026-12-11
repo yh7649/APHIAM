@@ -139,7 +139,7 @@ Downloads and caches go in `.cache/` and run outputs in `results/`. Git tracks n
 ## Status
 
 APHIAM 1.0 reads `aphiam/emissions-bundle/2`. `configs/regions/korea.yaml` pins nzk-emissions
-v1.0.1, nzk-airquality v0.3.1 and nzk-health v0.2.0. v1 is the command line (`aphiam`
+v1.2.0, nzk-airquality v0.3.1 and nzk-health v0.3.0. v1 is the command line (`aphiam`
 and its run steps). The app is a preview and not part of v1.
 
 The correct step bias-corrects InMAP's PM2.5 before the health step reads it (aphiam-M4).

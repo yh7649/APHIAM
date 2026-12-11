@@ -35,9 +35,10 @@ providers:
   emissions:
     package: nzk-emissions
     extras: [spatial]
-    # Release v1.0.1 (2026-12-10), which fixes four spatial allocation bugs.
-    source: git+https://github.com/yh7649/nzk-emissions.git@fe8f1acdbe8bea5474a31df8ff9f77a293972496
-    commit: fe8f1acdbe8bea5474a31df8ff9f77a293972496
+    # Release v1.2.0 (2026-12-11), which builds every year of each scenario's activity, to
+    # 2100 at most, with past-source years scaled by population (its F2).
+    source: git+https://github.com/yh7649/nzk-emissions.git@4941de194ade0b9dbe8f394021936fbd0ae04032
+    commit: 4941de194ade0b9dbe8f394021936fbd0ae04032
     # --power-factors picks power's emission factors: capss_only (calibrated to CAPSS 2021,
     # like every other source) or kepco (KEPCO's uncalibrated, facility-reported factors,
     # from the nzk-emissions-kepco plug-in below). To use kepco, change only that word.
@@ -58,8 +59,10 @@ providers:
         commit: 5ba591c3cf6e8df95c9e3abe2ea2cd3e6290c3dc
   health:
     package: nzk-health
-    source: git+https://github.com/yh7649/nzk-health.git@50656ae4c5c12306c4cc6c2511f32f2061276a32
-    commit: 50656ae4c5c12306c4cc6c2511f32f2061276a32   # v0.2.0
+    # Release v0.3.0 (2026-12-11): baseline mortality rates to 2100, each admin unit's 2024
+    # rate scaled by Korea's WPP 2024 rate for its age band (its health-M3).
+    source: git+https://github.com/yh7649/nzk-health.git@989d128b52d91a00677ef7c122d035890a4996b2
+    commit: 989d128b52d91a00677ef7c122d035890a4996b2   # v0.3.0
     command: [nzk-health, build, --output-dir, "{output_dir}"]
     home_env: NZK_HEALTH_HOME
     schema: aphiam/health-baseline/1
