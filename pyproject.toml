@@ -4,7 +4,7 @@ build-backend = "flit_core.buildapi"
 
 [project]
 name = "aphiam"
-version = "1.0.0"
+version = "1.1.0"
 description = "Air pollution and health impacts of GCAM scenarios, at high resolution with region-specific data"
 authors = [
   { name = "Yehyun Hong" },
