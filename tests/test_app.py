@@ -410,6 +410,26 @@ def test_a_bad_folder_is_refused_and_a_saved_one_falls_back(
         locked.chmod(0o755)
 
 
+def test_the_app_refuses_a_folder_that_holds_the_project_or_home(
+    client: TestClient, tmp_path: Path
+) -> None:
+    from aphiam.config.paths import PROJECT_ROOT
+
+    project = PROJECT_ROOT.resolve()
+    for value in ("/", str(Path.home()), str(project), str(project.parent), "..", "."):
+        for path, field in (("/api/settings", "run_dir"), ("/api/scenarios", "scenarios_dir")):
+            refused = client.post(path, json={field: value})
+            assert refused.status_code == 400, (path, value)
+            assert "holds the project" in refused.json()["error"]
+    # A folder below the project, or outside it, is still fine.
+    for value in ("results/elsewhere", str(tmp_path / "runs")):
+        assert client.post("/api/settings", json={"run_dir": value}).status_code == 200
+    # A root saved before this check gives way to the default, so no system file shows.
+    client.app.state.settings.run_dirs = {"korea": "/"}
+    assert client.get("/api/settings").json()["run_dir"] != "/"
+    assert client.get("/api/results/file", params={"path": "etc/hosts"}).status_code == 404
+
+
 @pytest.mark.skipif(
     os.name == "nt" or os.geteuid() == 0, reason="needs a folder its owner cannot read"
 )

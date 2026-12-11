@@ -77,7 +77,9 @@ def _local_host(value: str) -> bool:
 
 
 class TokenMiddleware:
-    """Refuse every request that does not carry the token, and anything cross-site."""
+    """Refuse every request that does not carry the token, and anything cross-site. The
+    token lives in a cookie and works until the app stops, aphiam-R12
+    (app-token-in-a-cookie-until-the-app-stops)."""
 
     def __init__(self, app, token: str) -> None:
         self.app = app
@@ -150,6 +152,16 @@ class TokenMiddleware:
         await self.app(scope, receive, send)
 
 
+def too_wide(folder: Path) -> bool:
+    """Whether the app refuses this folder as a run or scenarios folder: a file system's
+    root, the home folder, or the project folder or one that holds it. The app shows the
+    files in these folders, so one of these would show files far beyond a run's, such as
+    the project's code or the user's documents. The command line still takes any folder.
+    aphiam-R11 (app-refuses-wide-folders)."""
+    project = PROJECT_ROOT.resolve()
+    return folder in {Path(folder.anchor), Path.home().resolve(), project, *project.parents}
+
+
 def create_app(
     *,
     token: str,
@@ -204,9 +216,18 @@ def create_app(
         return providers.load_region(info.path)
 
     def folder_path(value: str) -> Path:
-        """The folder a setting names, or a ValueError if APHIAM could not read it."""
+        """The folder a setting names, or a ValueError if APHIAM could not read it or the
+        app refuses it (too_wide)."""
         try:
             target = (PROJECT_ROOT / value).resolve()
+        except (ValueError, OSError) as problem:
+            raise ValueError(f"{value[:80]!r} is not a usable folder") from problem
+        if too_wide(target):
+            raise ValueError(
+                f"the app does not use {value[:80]!r}, because it is or holds the project "
+                "or your home folder. Choose a folder below it."
+            )
+        try:
             target.stat()
         except FileNotFoundError:
             return target  # made when a command first writes to it

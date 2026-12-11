@@ -68,6 +68,18 @@ for the release after v1.
   request whose Origin is not the app's own scheme, host and port, so a page on another port
   of `127.0.0.1` cannot start commands, and no other page may show the app in a frame. Never
   send anything off the machine, except the downloads a user's own run asks for.
+- **What the token does not cover** (aphiam-R12). A browser sends a cookie to every port of
+  a host, so the cookie also reaches any other server on `127.0.0.1` the browser visits, and
+  that server could read the token. The app accepts this, because a hostile server already
+  running on the machine is beyond what the app can defend against, and doing without the
+  cookie would take a lot of new code. The token is also not one-time. It works until the
+  app stops, so the link opens in a second browser too. The project owner delegated these
+  two software design calls to the agents on 2026-12-11.
+- **Folders the app refuses** (aphiam-R11). The app shows the files in the run and scenarios
+  folders the user chooses. So it refuses a file system's root, the home folder, and the
+  project folder or any folder that holds it, and a saved folder it refuses gives way to the
+  default. Any other folder is allowed, and the command line takes any folder. The project
+  owner delegated this software design call to the agents on 2026-12-11.
 - **Credentials** live in `.env`. The app may write a key the user enters there, but only
   under a name the region declares (aphiam-R10). It never shows a stored key back, logs it,
   or records it, and it hides every key's value in a command's output.
