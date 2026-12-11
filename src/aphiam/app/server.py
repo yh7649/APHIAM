@@ -10,17 +10,19 @@ Routes, all under the token (``GET /?token=...`` sets the cookie the page then u
   events), cancel one. ``/api/run/command`` and ``/api/keys`` build the arguments for the
   Run screen's buttons and the Settings screen's key fields, then start them the same way.
 
-The server binds to 127.0.0.1 only, and every request needs the token. The Host and Origin
-checks and the SameSite cookie refuse cross-site requests.
+The server binds to 127.0.0.1 only, and every request needs the token. The Host check, an
+Origin check that accepts only the app's own scheme, host and port, and the SameSite cookie
+refuse cross-site requests. No other page may show the app in a frame.
 """
 
 from __future__ import annotations
 
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
 import json
 import mimetypes
+import os
 from pathlib import Path
 import secrets
 import shutil
@@ -31,10 +33,38 @@ from aphiam.app import STATIC_DIR, TEMPLATES_DIR, state
 from aphiam.app.commands import CommandError, Runner, parse_typed
 from aphiam.app.state import load_settings, save_settings
 from aphiam.config.paths import APP_CACHE_DIR, PROJECT_ROOT, SCENARIO_RUNS_DIR
-from aphiam.run import development, history, outputs, providers
+from aphiam.run import credentials, development, history, outputs, providers
 
 COOKIE = "aphiam_token"
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
+FRAME_HEADERS = [
+    (b"x-frame-options", b"DENY"),
+    (b"content-security-policy", b"frame-ancestors 'none'"),
+]
+MAX_ARGUMENTS = 1000
+MAX_COMMAND_CHARACTERS = 100_000
+
+
+def cookie_name(port: int | str) -> str:
+    """The cookie for the app on this port. Cookies ignore the port, so two apps, or any
+    other local server, would otherwise overwrite each other's."""
+    return f"{COOKIE}_{port}"
+
+
+def sets_a_key(argv: list[str]) -> bool:
+    """Whether a command could carry a key's value. From the command box, `keys` only shows
+    which keys are set: it takes its options and nothing else. The CLI records a command
+    before it parses it, so `keys set`, or a misspelling of it, would put a typed value in
+    the history."""
+    if not argv or argv[0].lower() != "keys":
+        return False
+    rest = iter(argv[1:])
+    for part in rest:
+        if not part.startswith("-"):
+            return True
+        if "=" not in part and len(part) > 2 and "--region".startswith(part):
+            next(rest, None)  # the region's name
+    return False
 
 
 def _local_host(value: str) -> bool:
@@ -53,10 +83,23 @@ class TokenMiddleware:
         self.app = app
         self.token = token
 
+    def matches(self, presented: str) -> bool:
+        # Bytes, because compare_digest refuses a str with non-ASCII characters.
+        return secrets.compare_digest(presented.encode(), self.token.encode())
+
     async def __call__(self, scope, receive, send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+
+        async def send_with_frame_headers(message) -> None:
+            if message["type"] == "http.response.start":
+                message["headers"] = list(message.get("headers", [])) + FRAME_HEADERS
+            await send(message)
+
+        await self.checked(scope, receive, send_with_frame_headers)
+
+    async def checked(self, scope, receive, send) -> None:
         from starlette.requests import Request
         from starlette.responses import JSONResponse, RedirectResponse
 
@@ -67,26 +110,27 @@ class TokenMiddleware:
                 scope, receive, send
             )
             return
+        # A page on another port of 127.0.0.1 is the same site but not the same origin, so
+        # the port counts too.
         origin = request.headers.get("origin")
-        if origin and not _local_host(origin.split("://", 1)[-1]):
+        if origin is not None and origin.lower() != f"http://{host.lower()}":
             await JSONResponse({"error": "cross-site request refused"}, 403)(scope, receive, send)
             return
+        cookie = cookie_name((scope.get("server") or ("", ""))[1])
         query_token = request.query_params.get("token")
         if request.url.path == "/" and query_token:
-            if secrets.compare_digest(query_token, self.token):
+            if self.matches(query_token):
                 response = RedirectResponse("/", status_code=303)
-                response.set_cookie(COOKIE, self.token, httponly=True, samesite="strict", path="/")
+                response.set_cookie(cookie, self.token, httponly=True, samesite="strict", path="/")
             else:
                 response = JSONResponse({"error": "wrong token"}, 403)
             await response(scope, receive, send)
             return
         presented = (
-            request.cookies.get(COOKIE)
+            request.cookies.get(cookie)
             or request.headers.get("authorization", "").removeprefix("Bearer ").strip()
-            or query_token
-            or ""
         )
-        if not secrets.compare_digest(presented, self.token):
+        if not self.matches(presented):
             if request.url.path == "/":
                 from starlette.responses import HTMLResponse
 
@@ -96,8 +140,8 @@ class TokenMiddleware:
                     "color:#000;background:#fff;margin:48px;max-width:40rem'>"
                     "<h1 style='font-size:28px;margin:0 0 16px;padding-bottom:10px;"
                     "border-bottom:4px solid #000'>APHIAM app</h1><p>This page needs the link that "
-                    "<code>aphiam app</code> printed in the terminal, which carries a "
-                    "one-time token. Open that link.</p></body>"
+                    "<code>aphiam app</code> printed in the terminal, which carries the "
+                    "token. Open that link.</p></body>"
                 )
                 await HTMLResponse(page, 403)(scope, receive, send)
             else:
@@ -159,16 +203,55 @@ def create_app(
     def load(info: state.RegionInfo) -> providers.Region:
         return providers.load_region(info.path)
 
+    def folder_path(value: str) -> Path:
+        """The folder a setting names, or a ValueError if APHIAM could not read it."""
+        try:
+            target = (PROJECT_ROOT / value).resolve()
+            target.stat()
+        except FileNotFoundError:
+            return target  # made when a command first writes to it
+        except (ValueError, OSError) as problem:
+            raise ValueError(f"{value[:80]!r} is not a usable folder") from problem
+        if not target.is_dir() or not os.access(target, os.R_OK | os.X_OK):
+            raise ValueError(f"APHIAM cannot read the folder {value[:80]!r}")
+        return target
+
+    def chosen_folder(folders: dict[str, str] | None, info: state.RegionInfo, default: Path):
+        chosen = (folders or {}).get(info.name)
+        if chosen:
+            try:
+                return folder_path(str(chosen))
+            except ValueError:
+                pass  # a saved folder that no longer works gives way to the default
+        return default
+
     def run_dir(info: state.RegionInfo) -> Path:
-        chosen = (settings.run_dirs or {}).get(info.name)
-        return (PROJECT_ROOT / chosen).resolve() if chosen else SCENARIO_RUNS_DIR / info.name
+        return chosen_folder(settings.run_dirs, info, SCENARIO_RUNS_DIR / info.name)
 
     def scenarios_dir(info: state.RegionInfo) -> Path:
-        chosen = (settings.scenarios_dirs or {}).get(info.name)
-        return (PROJECT_ROOT / chosen).resolve() if chosen else info.default_scenarios_dir
+        return chosen_folder(settings.scenarios_dirs, info, info.default_scenarios_dir)
 
     def selection(info: state.RegionInfo) -> dict[str, Any]:
         return dict((settings.selections or {}).get(info.name) or {})
+
+    def unreadable(problem: OSError) -> str:
+        return (
+            f"APHIAM cannot read {problem.filename or 'the folder'}: {problem.strerror or problem}"
+        )
+
+    def scenario_screen(info: state.RegionInfo) -> dict[str, Any]:
+        """The Scenarios screen. If a file in the folder cannot be read, the screen still
+        shows the folder field, so the user can choose another folder."""
+        folder = scenarios_dir(info)
+        try:
+            return state.scenarios(load(info), folder, selection(info))
+        except OSError as problem:
+            return {
+                "scenarios_dir": state._portable(folder),
+                "entries": [],
+                "scenarios": [],
+                "error": unreadable(problem),
+            }
 
     def error(message: str, status: int = 400) -> JSONResponse:
         return JSONResponse({"error": message}, status)
@@ -183,15 +266,22 @@ def create_app(
                 return error(str(problem), 409)
             except (ValueError, FileNotFoundError) as problem:
                 return error(str(problem), 400 if isinstance(problem, ValueError) else 404)
+            except Exception as problem:  # the page shows the reason, not a bare 500
+                return error(f"{type(problem).__name__}: {problem}", 500)
 
         return inner
 
     async def body(request: Request) -> dict[str, Any]:
-        try:
-            data = await request.json()
-        except (json.JSONDecodeError, ValueError):
+        raw = await request.body()
+        if not raw.strip():
             return {}
-        return data if isinstance(data, dict) else {}
+        try:
+            data = json.loads(raw)
+        except ValueError as problem:
+            raise ValueError("the request body is not valid JSON") from problem
+        if not isinstance(data, dict):
+            raise ValueError("the request body must be a JSON object")
+        return data
 
     def job_json(job, **extra) -> JSONResponse:
         return JSONResponse({"job": job.to_dict(), **extra})
@@ -231,11 +321,12 @@ def create_app(
         )
 
     async def set_region(request: Request):
-        data = await body(request)
-        regions = state.list_regions()
-        info = state.find_region(str(data.get("region") or ""), regions)
-        if info is None or (data.get("region") and info.name != data.get("region")):
-            return error(f"no region {data.get('region')!r}", 404)
+        name = (await body(request)).get("region")
+        if not isinstance(name, str) or not name:
+            return error("choose a region")
+        info = state.find_region(name, state.list_regions())
+        if info is None or info.name != name:
+            return error(f"no region {name!r}", 404)
         settings.region = info.name
         save()
         return JSONResponse({"region": info.to_dict()})
@@ -252,8 +343,7 @@ def create_app(
         return JSONResponse(state.setup(load(info), info))
 
     async def get_scenarios(request: Request):
-        info = current_region()
-        return JSONResponse(state.scenarios(load(info), scenarios_dir(info), selection(info)))
+        return JSONResponse(scenario_screen(current_region()))
 
     async def choose_scenario_path(request: Request):
         from starlette.concurrency import run_in_threadpool
@@ -272,10 +362,15 @@ def create_app(
         target = state.upload_target(batch, request.query_params.get("path", ""))
         target.parent.mkdir(parents=True, exist_ok=True)
         size = 0
-        with target.open("wb") as handle:
-            async for chunk in request.stream():
-                handle.write(chunk)
-                size += len(chunk)
+        try:
+            with target.open("wb") as handle:
+                async for chunk in request.stream():
+                    handle.write(chunk)
+                    size += len(chunk)
+        except BaseException:
+            with suppress(OSError):  # a half-written file is not a scenario
+                target.unlink()
+            raise
         return JSONResponse({"bytes": size, "folder": str(state.UPLOADS_DIR / batch)})
 
     async def set_scenarios(request: Request):
@@ -283,24 +378,33 @@ def create_app(
         data = await body(request)
         chosen = selection(info)
         if "selected" in data:
-            chosen["selected"] = [str(s) for s in data.get("selected") or []]
+            if not isinstance(data["selected"] or [], list):
+                return error("selected must be a list")
+            chosen["selected"] = [str(s) for s in data["selected"] or []]
         if "reference" in data:
             chosen["reference"] = str(data.get("reference") or "")
         if "scenarios_dir" in data:
             folder = str(data.get("scenarios_dir") or "").strip()
             dirs = dict(settings.scenarios_dirs or {})
             if folder:
+                try:  # each file the screens read, not only the folder
+                    state.scenarios(load(info), folder_path(folder), chosen)
+                except OSError as problem:
+                    raise ValueError(unreadable(problem)) from problem
                 dirs[info.name] = folder
             else:
                 dirs.pop(info.name, None)
             settings.scenarios_dirs = dirs
         settings.selections = {**(settings.selections or {}), info.name: chosen}
         save()
-        return JSONResponse(state.scenarios(load(info), scenarios_dir(info), selection(info)))
+        return JSONResponse(scenario_screen(info))
 
     async def get_run(request: Request):
         info = current_region()
-        workers = int(request.query_params.get("workers") or 1)
+        try:
+            workers = int(float(request.query_params.get("workers") or 1))
+        except (ValueError, OverflowError):
+            workers = 1
         return JSONResponse(
             state.run_screen(
                 load(info),
@@ -308,17 +412,20 @@ def create_app(
                 run_dir=run_dir(info),
                 scenarios_dir=scenarios_dir(info),
                 selection=selection(info),
-                workers=max(1, workers),
+                workers=min(max(1, workers), 256),
             )
         )
 
     async def start_run(request: Request):
         info = current_region()
         data = await body(request)
+        step = data.get("step")
+        if not isinstance(step, str):
+            return error("choose a step")
         chosen = selection(info)
         argv = state.run_command(
             info,
-            str(data.get("step") or "all"),
+            step,
             run_dir=run_dir(info),
             scenarios_dir=scenarios_dir(info),
             reference=data.get("reference") or chosen.get("reference"),
@@ -411,6 +518,10 @@ def create_app(
             folder = str(data.get("run_dir") or "").strip()
             dirs = dict(settings.run_dirs or {})
             if folder:
+                try:  # each file the screens read, not only the folder
+                    state.run_outputs(folder_path(folder))
+                except OSError as problem:
+                    raise ValueError(unreadable(problem)) from problem
                 dirs[info.name] = folder
             else:
                 dirs.pop(info.name, None)
@@ -426,6 +537,10 @@ def create_app(
         value = str(data.get("value") or "")
         if not name or not value.strip():
             return error("a key name and a value are needed")
+        if name not in {row["env"] for row in credentials.status(load(info))}:
+            return error(f"{name} is not a key this region uses")
+        if any(c in value for c in "\r\n"):
+            return error("a key is one line")
         argv = ["keys", "--region", state.region_argument(info), "set", name]
         return job_json(runner.start(argv, stdin_text=value, note="value sent on stdin"))
 
@@ -463,13 +578,17 @@ def create_app(
 
     async def start_command(request: Request):
         data = await body(request)
+        if "argv" in data and not isinstance(data["argv"], list):
+            return error("argv must be a list")
         if data.get("argv"):
             argv = [str(part) for part in data["argv"]]
         else:
             argv = parse_typed(str(data.get("command") or ""))
+        if len(argv) > MAX_ARGUMENTS or sum(map(len, argv)) > MAX_COMMAND_CHARACTERS:
+            return error("the command is too long")
         if argv and argv[0] == "app":
             return error("the app is already running", 409)
-        if argv[:2] == ["keys", "set"]:
+        if sets_a_key(argv):
             return error("use the Settings screen to enter a key. It is never typed in the log")
         return job_json(runner.start(argv, note=str(data.get("note") or "")))
 
@@ -477,7 +596,7 @@ def create_app(
         job = runner.get(request.path_params["id"])
         if job is None:
             return error("no such command", 404)
-        since = int(request.query_params.get("from") or 0)
+        since = max(0, int(request.query_params.get("from") or 0))
         return JSONResponse({"job": job.to_dict(lines=True, since=since)})
 
     async def cancel_command(request: Request):
@@ -487,7 +606,7 @@ def create_app(
         job = runner.get(request.path_params["id"])
         if job is None:
             return error("no such command", 404)
-        start = int(request.query_params.get("from") or 0)
+        start = max(0, int(request.query_params.get("from") or 0))
 
         async def events():
             sent = start
@@ -545,7 +664,7 @@ def create_app(
         Route("/api/commands", wrap(start_command), methods=["POST"]),
         Route("/api/commands/{id}", wrap(get_command)),
         Route("/api/commands/{id}/cancel", wrap(cancel_command), methods=["POST"]),
-        Route("/api/commands/{id}/stream", stream_command),
+        Route("/api/commands/{id}/stream", wrap(stream_command)),
         Mount("/static", app=StaticFiles(directory=str(STATIC_DIR)), name="static"),
     ]
 

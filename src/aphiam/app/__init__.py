@@ -18,8 +18,11 @@ so at start.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import secrets
+import shutil
+import signal
 import threading
 import webbrowser
 
@@ -61,16 +64,27 @@ def serve(
     require_dependencies()
     import uvicorn
 
+    from aphiam.app import state
     from aphiam.app.server import create_app
 
     if host not in {"127.0.0.1", "localhost", "::1"}:
         raise RuntimeError("the app binds to 127.0.0.1 only; it is local and private")
     token = token or secrets.token_urlsafe(24)
+    # Remove uploads that a closed tab left staged. No page of an earlier app can use them.
+    shutil.rmtree(state.UPLOADS_DIR, ignore_errors=True)
     app = create_app(token=token, region=region, demo=demo)
     url = f"http://{host}:{port}/?token={token}"
     print(PREVIEW_NOTICE)
     print(f"APHIAM app: {url}")
-    print("Only this machine can reach it, and only with this URL. Press Ctrl-C to stop.")
+    # Flushed, so the link shows at once when the output goes to a file or a pipe.
+    print(
+        "Only this machine can reach it, and only with this URL. Press Ctrl-C to stop.",
+        flush=True,
+    )
     if open_browser:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
-    uvicorn.run(app, host=host, port=port, log_level="warning")
+    if hasattr(signal, "SIGHUP"):
+        # Closing the terminal then stops the app as Ctrl-C does, which cancels its commands.
+        signal.signal(signal.SIGHUP, lambda *_: os.kill(os.getpid(), signal.SIGINT))
+    # A few seconds for open command streams to end, so one Ctrl-C is enough.
+    uvicorn.run(app, host=host, port=port, log_level="warning", timeout_graceful_shutdown=3)

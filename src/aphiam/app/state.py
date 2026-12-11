@@ -33,7 +33,7 @@ from aphiam.health import crf as crf_module
 from aphiam.health.population import BASELINE_WARNING, DEFAULT_SOURCE, SOURCES
 from aphiam.inmap import installation
 from aphiam.run import credentials, development, history, providers
-from aphiam.run.steps import DEFAULT_KEEP, INTERMEDIATE, STEPS, estimate
+from aphiam.run.steps import DEFAULT_KEEP, INTERMEDIATE, MAX_ITERATIONS, STEPS, estimate
 
 SETTINGS_FILENAME = "settings.json"
 NOTICE = [
@@ -604,6 +604,18 @@ def run_screen(
     }
 
 
+def _whole_number(value: Any, label: str, maximum: int | None = None) -> int | None:
+    """A count from the Run screen, refused unless it is a whole number, 0 or more."""
+    if value is None:
+        return None
+    whole = isinstance(value, int) or (isinstance(value, float) and value.is_integer())
+    if isinstance(value, bool) or not whole or value < 0:
+        raise ValueError(f"{label} must be a whole number, 0 or more")
+    if maximum is not None and value > maximum:
+        raise ValueError(f"{label} must be {maximum} or less")
+    return int(value)
+
+
 def run_command(
     info: RegionInfo,
     step: str,
@@ -643,10 +655,12 @@ def run_command(
     if keep is not None and sorted(keep) != sorted(DEFAULT_KEEP):
         ordered = [step for step in INTERMEDIATE if step in keep]
         argv += ["--keep", ",".join(ordered) if ordered else "none"]
+    iterations = _whole_number(iterations, "iterations", MAX_ITERATIONS)
+    workers = _whole_number(workers, "workers")
     if iterations:
-        argv += ["--iterations", str(int(iterations))]
-    if workers and int(workers) > 1:
-        argv += ["--workers", str(int(workers))]
+        argv += ["--iterations", str(iterations)]
+    if workers and workers > 1:
+        argv += ["--workers", str(workers)]
     if rebuild_data:
         argv.append("--rebuild-data")
     if allow_unpinned or (info.synthetic and _synthetic_unpinned(info)):
@@ -760,9 +774,14 @@ def results_table(run_dir: Path, name: str, **filters: Any) -> list[dict[str, An
 
 
 def safe_file(run_dir: Path, relative: str) -> Path:
-    """A file inside the run folder, refusing anything that escapes it."""
-    target = (run_dir / relative).resolve()
-    if run_dir.resolve() not in target.parents or not target.is_file():
+    """A file inside the run folder, refusing anything that escapes it or is hidden (.env)."""
+    if any(part.startswith(".") for part in Path(relative).parts):
+        raise FileNotFoundError(relative)
+    root, target = run_dir.resolve(), (run_dir / relative).resolve()
+    if root not in target.parents or not target.is_file():
+        raise FileNotFoundError(relative)
+    # A link with a plain name may still point at a hidden file.
+    if any(part.startswith(".") for part in target.relative_to(root).parts):
         raise FileNotFoundError(relative)
     return target
 

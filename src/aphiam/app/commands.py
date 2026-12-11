@@ -6,7 +6,7 @@ Every action the app takes is an ``aphiam`` command. The page sends its argument
 the command's output line by line into memory. The page follows it over server-sent events,
 can reload and pick it up where it is, and can cancel it, which ends the whole process group.
 The value of a credential goes to the command on its standard input, never into memory or a
-log.
+log, and the values of the credentials in its environment are scrubbed from what it prints.
 """
 
 from __future__ import annotations
@@ -67,6 +67,11 @@ def parse_typed(text: str) -> list[str]:
     return parts
 
 
+def exclusive(argv: list[str]) -> bool:
+    """Whether the command writes what a run reads, so cannot overlap one."""
+    return argv[0] in EXCLUSIVE or (argv[0] == "scenarios" and "remove" in argv[1:])
+
+
 def shell_text(argv: list[str]) -> str:
     return "aphiam " + " ".join(shlex.quote(part) for part in argv)
 
@@ -85,6 +90,8 @@ class Job:
     process: subprocess.Popen | None = None
     kind: str = ""
     note: str = ""
+    exclusive: bool = False
+    secrets: list[str] = field(default_factory=list, repr=False)
 
     @property
     def command(self) -> str:
@@ -117,12 +124,22 @@ class Job:
 
 
 class Runner:
-    def __init__(self, *, python: str = sys.executable, cwd: os.PathLike | str = PROJECT_ROOT):
+    def __init__(
+        self,
+        *,
+        python: str = sys.executable,
+        cwd: os.PathLike | str = PROJECT_ROOT,
+        grace: float = 10.0,
+    ):
         self.python = python
         self.cwd = str(cwd)
+        # Seconds a cancelled command has to stop before its process group is killed.
+        self.grace = grace
         self.jobs: dict[str, Job] = {}
         self.order: list[str] = []
         self.lock = threading.Lock()
+        # Cancelled commands whose process group may still be alive.
+        self.stopping: set[str] = set()
 
     # ------------------------------------------------------------------ queries
 
@@ -135,10 +152,10 @@ class Runner:
     def running(self) -> list[Job]:
         return [job for job in self.jobs.values() if job.running]
 
-    def busy_with(self, kind: str) -> Job | None:
-        if kind not in EXCLUSIVE:
+    def busy_with(self, argv: list[str]) -> Job | None:
+        if not exclusive(argv):
             return None
-        return next((job for job in self.running() if job.kind in EXCLUSIVE), None)
+        return next((job for job in self.running() if job.exclusive), None)
 
     # ------------------------------------------------------------------ start, cancel
 
@@ -146,8 +163,7 @@ class Runner:
         argv = [str(part) for part in argv]
         if not argv:
             raise CommandError("no command given")
-        kind = argv[0]
-        if (other := self.busy_with(kind)) is not None:
+        if (other := self.busy_with(argv)) is not None:
             raise CommandError(
                 f"`{other.command}` is still running; wait for it or cancel it first"
             )
@@ -156,8 +172,9 @@ class Runner:
             id=job_id,
             argv=argv,
             started=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            kind=kind,
+            kind=argv[0],
             note=note,
+            exclusive=exclusive(argv),
         )
         environment = {
             **os.environ,
@@ -170,6 +187,7 @@ class Runner:
         }
         if "APHIAM_HISTORY_DIR" not in environment:
             environment["APHIAM_HISTORY_DIR"] = str(history.history_dir())
+        job.secrets = history.secret_values(environment)
         creation: dict[str, Any] = {}
         if os.name == "nt":  # pragma: no cover - Windows process groups
             creation["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
@@ -215,7 +233,7 @@ class Runner:
             text = raw.decode("utf-8", errors="replace").rstrip("\r\n")
             with self.lock:
                 if len(job.lines) < MAX_LINES:
-                    job.lines.append(text)
+                    job.lines.append(history.scrub(text, job.secrets))
                 elif len(job.lines) == MAX_LINES:
                     job.lines.append("... (output truncated in the app; the log has it all)")
         process.wait()
@@ -249,35 +267,57 @@ class Runner:
         job = self.jobs.get(job_id)
         if job is None:
             raise CommandError(f"no command {job_id}")
-        if not job.running or job.process is None:
-            return job
-        job.cancelled = True
+        if self._terminate(job):
+            threading.Thread(target=self._force, args=(job, self.grace), daemon=True).start()
+        return job
+
+    def _terminate(self, job: Job) -> bool:
+        """Send the command's process group one SIGTERM. False if there is nothing to send."""
         process = job.process
+        # A reaped leader means the command has ended and only its outcome is pending.
+        if not job.running or process is None or process.returncode is not None or job.cancelled:
+            return False
+        job.cancelled = True
+        self.stopping.add(job.id)
         try:
             if os.name == "nt":  # pragma: no cover
                 process.send_signal(getattr(signal, "CTRL_BREAK_EVENT", signal.SIGTERM))
             else:
-                os.killpg(os.getpgid(process.pid), signal.SIGTERM)
-        except (ProcessLookupError, PermissionError, OSError):
+                # The command started a new session, so its group id is its pid.
+                os.killpg(process.pid, signal.SIGTERM)
+        except OSError:
             pass
-        threading.Thread(target=self._force, args=(job,), daemon=True).start()
-        return job
+        return True
 
-    @staticmethod
-    def _force(job: Job, grace: float = 10.0) -> None:
+    def _force(self, job: Job, grace: float) -> None:
+        """Kill the process group if any of it is alive after ``grace`` seconds."""
         process = job.process
-        if process is None:
-            return
         try:
-            process.wait(timeout=grace)
-        except subprocess.TimeoutExpired:
+            if process is None:
+                return
+            if os.name == "nt":  # pragma: no cover
+                try:
+                    process.wait(timeout=grace)
+                except subprocess.TimeoutExpired:
+                    try:
+                        process.kill()
+                    except OSError:
+                        pass
+                return
+            # The group outlives its leader while a grandchild runs, so poll the group.
+            deadline = time.monotonic() + grace
+            while time.monotonic() < deadline:
+                try:
+                    os.killpg(process.pid, 0)
+                except OSError:
+                    return
+                time.sleep(0.05)
             try:
-                if os.name == "nt":  # pragma: no cover
-                    process.kill()
-                else:
-                    os.killpg(os.getpgid(process.pid), signal.SIGKILL)
-            except (ProcessLookupError, PermissionError, OSError):
+                os.killpg(process.pid, signal.SIGKILL)
+            except OSError:
                 pass
+        finally:
+            self.stopping.discard(job.id)
 
     def wait(self, job_id: str, timeout: float = 60.0) -> Job:
         """For tests and scripts: block until the command ends."""
@@ -287,6 +327,10 @@ class Runner:
             time.sleep(0.05)
         return job
 
-    def shutdown(self) -> None:
+    def shutdown(self, grace: float = 2.0) -> None:
+        """Stop every command before the app exits, killing what is left after ``grace``."""
         for job in self.running():
-            self.cancel(job.id)
+            self._terminate(job)
+        deadline = time.monotonic() + grace
+        for job_id in list(self.stopping):
+            self._force(self.jobs[job_id], max(0.0, deadline - time.monotonic()))

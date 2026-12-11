@@ -88,8 +88,8 @@ region. APHIAM itself holds no Korean data. To reproduce the Korea results you a
 - **Your own API keys.** Both are free, and every user registers for their own.
   nzk-health needs `KOSIS_API_KEY` ([KOSIS Open API](https://kosis.kr/openapi/)), and
   nzk-airquality needs `DATA_GO_KR_API_KEY` ([data.go.kr](https://www.data.go.kr)). Put them
-  in `.env` (from `.env.example`) or set them with `aphiam keys set NAME`. `aphiam keys` lists
-  the ones still missing.
+  in `.env` (from `.env.example`) or set them with `aphiam keys set NAME`, which takes the
+  names the region declares. `aphiam keys` lists the ones still missing.
 - **The GCAM-KAIST scenarios.** None of these repositories includes them.
 
 Another country's packages work the same way once they write the layouts in

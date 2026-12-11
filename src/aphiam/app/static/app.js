@@ -6,8 +6,11 @@
 
   const $ = (sel, root) => (root || document).querySelector(sel);
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+  // Safe in text and in attributes quoted either way.
   const esc = (v) => String(v == null ? "" : v)
-    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  // A link from data opens only on http or https, so a javascript: URL cannot run.
+  const safeUrl = (u) => /^https?:\/\//i.test(String(u || "")) ? u : "#";
   const fmt = (n, d) => (n == null || Number.isNaN(Number(n))) ? "" :
     Number(n).toLocaleString(undefined, { maximumFractionDigits: d == null ? 1 : d, minimumFractionDigits: 0 });
   const when = (iso) => iso ? iso.replace("T", " ").replace("+00:00", " UTC").replace("Z", " UTC") : "";
@@ -18,6 +21,7 @@
     regions: [],
     jobs: {},
     following: null,
+    shown: {},  // job id -> how many of its lines the console has printed
     typed: [],
     typedIndex: -1,
     cache: {},
@@ -67,13 +71,19 @@
     if (state.following && state.following.id === job.id) return;
     if (state.following && state.following.source) state.following.source.close();
     const from = fromLine || 0;
-    if (from === 0) logLine(job.command, "cmd");
+    if (!(job.id in state.shown)) logLine(job.command, "cmd");
+    state.shown[job.id] = from;
     const source = new EventSource("/api/commands/" + encodeURIComponent(job.id) + "/stream?from=" + from);
     state.following = { id: job.id, source: source };
     state.jobs[job.id] = job;
     setConsoleStatus("running: " + job.command);
+    $("#cancel-button").disabled = false;
     $("#cancel-button").classList.remove("hidden");
-    source.onmessage = (event) => { const line = JSON.parse(event.data); logLine(line, classify(line)); };
+    source.onmessage = (event) => {
+      const line = JSON.parse(event.data);
+      state.shown[job.id] += 1;
+      logLine(line, classify(line));
+    };
     source.addEventListener("done", (event) => {
       const done = JSON.parse(event.data);
       state.jobs[done.id] = done;
@@ -118,11 +128,17 @@
     renderRegionPicker();
     if (data.running.length && !state.following) {
       const job = data.running[0];
-      logLine("(picking up the running command after a reload)", "meta");
-      logLine(job.command, "cmd");
-      const sofar = await api("/api/commands/" + encodeURIComponent(job.id));
+      // A job followed before, then left for another one, prints only the lines it has not shown.
+      const from = state.shown[job.id] || 0;
+      if (job.id in state.shown) logLine("(back to " + job.command + ")", "meta");
+      else {
+        logLine("(picking up the running command after a reload)", "meta");
+        logLine(job.command, "cmd");
+      }
+      const sofar = await api("/api/commands/" + encodeURIComponent(job.id) + "?from=" + from);
       sofar.job.lines.forEach((line) => logLine(line, classify(line)));
-      follow(job, sofar.job.lines.length);
+      state.shown[job.id] = from + sofar.job.lines.length;
+      follow(job, state.shown[job.id]);
     }
     return data;
   }
@@ -156,8 +172,16 @@
   });
   $("#cancel-button").addEventListener("click", async () => {
     if (!state.following) return;
-    await api("/api/commands/" + encodeURIComponent(state.following.id) + "/cancel", { method: "POST", body: {} });
-    logLine("(cancel requested)", "meta");
+    // One request is enough. follow() enables the button again for the next command.
+    const button = $("#cancel-button");
+    button.disabled = true;
+    try {
+      await api("/api/commands/" + encodeURIComponent(state.following.id) + "/cancel", { method: "POST", body: {} });
+      logLine("(cancel requested)", "meta");
+    } catch (error) {
+      button.disabled = false;
+      logLine("cancel failed: " + error.message, "bad");
+    }
   });
   $("#console-toggle").addEventListener("click", (event) => {
     const console_ = $("#console");
@@ -291,11 +315,11 @@
       const text = !p.installed ? "not installed" : p.matches_pin ? "installed at its pin" : "installed at another commit";
       return `<tr><td>${esc(p.role)}</td><td><code>${esc(p.package)}</code> ${p.version ? `<span class="mono">${esc(p.version)}</span>` : ""}</td>
         <td>${statusPill(text, cls)}${p.missing_credentials.length ? "<br>" + statusPill("missing " + p.missing_credentials.join(", "), "warn") : ""}</td>
-        <td style="text-align:right"><button class="btn small" data-argv='${esc(JSON.stringify(["install", "--role", p.role, ...r]))}'>${p.installed ? "Reinstall" : "Install"}</button></td></tr>`;
+        <td style="text-align:right"><button class="btn small" data-argv="${esc(JSON.stringify(["install", "--role", p.role, ...r]))}">${p.installed ? "Reinstall" : "Install"}</button></td></tr>`;
     }).join("");
     const inmap = data.inmap;
     const keyRows = data.keys.length ? data.keys.map((k) =>
-      `<tr><td><code>${esc(k.env)}</code></td><td>${esc(k.description)} ${k.url ? `<a href="${esc(k.url)}" target="_blank" rel="noopener">get one</a>` : ""}</td><td>${k.set ? statusPill("set", "ok") : statusPill("missing", "missing") + `<div class="small"><a href="#settings">Enter it in Settings</a></div>`}</td></tr>`
+      `<tr><td><code>${esc(k.env)}</code></td><td>${esc(k.description)} ${k.url ? `<a href="${esc(safeUrl(k.url))}" target="_blank" rel="noopener">get one</a>` : ""}</td><td>${k.set ? statusPill("set", "ok") : statusPill("missing", "missing") + `<div class="small"><a href="#settings">Enter it in Settings</a></div>`}</td></tr>`
     ).join("") : `<tr><td colspan="3" class="muted">This region's packages name no credentials.</td></tr>`;
     const needsUser = (status) => !["ok", "optional"].includes(status);
     // The chain at a glance: one box per step, red where the user has to act.
@@ -321,8 +345,8 @@
           <h2>Data packages</h2>
           <table><thead><tr><th>Role</th><th>Package</th><th>Status</th><th></th></tr></thead><tbody>${pkgRows}</tbody></table>
           <div class="row">
-            <button class="btn ${anyMissing ? "primary" : ""}" data-argv='${esc(JSON.stringify(["install", ...r]))}'>Install all</button>
-            <button class="btn" data-argv='${esc(JSON.stringify(["check", ...r]))}'>Run aphiam check</button>
+            <button class="btn ${anyMissing ? "primary" : ""}" data-argv="${esc(JSON.stringify(["install", ...r]))}">Install all</button>
+            <button class="btn" data-argv="${esc(JSON.stringify(["check", ...r]))}">Run aphiam check</button>
           </div>
           ${cmdLine(["install", ...r])}
         </div>
@@ -335,7 +359,7 @@
       <div class="card">
         <h2>InMAP</h2>
         <dl class="kv">
-          <dt>In use</dt><dd>${esc(inmap.label)} <span class="mono">${esc(inmap.version || "")}</span>, model data <span class="mono">${esc(inmap.model_data_version || "")}</span> ${inmap.release_url ? `<a href="${esc(inmap.release_url)}" target="_blank" rel="noopener">release</a>` : ""}</dd>
+          <dt>In use</dt><dd>${esc(inmap.label)} <span class="mono">${esc(inmap.version || "")}</span>, model data <span class="mono">${esc(inmap.model_data_version || "")}</span> ${inmap.release_url ? `<a href="${esc(safeUrl(inmap.release_url))}" target="_blank" rel="noopener">release</a>` : ""}</dd>
           <dt>Status</dt><dd>${inmap.installed ? statusPill("installed", "ok") + ` <span class="mono small">${esc(inmap.executable || "")}</span>` : statusPill("not installed", "missing")}</dd>
           <dt>Size</dt><dd>${inmap.disk_gb ? `downloads about <span class="mono">${esc(inmap.disk_gb.download)} GB</span>, takes about <span class="mono">${esc(inmap.disk_gb.total)} GB</span> of disk, <span class="mono">${esc(inmap.download_minutes)}</span> minutes` : "unknown"}</dd>
           ${inmap.newer_available ? `<dt>Newer</dt><dd>${statusPill("newer release exists: " + inmap.latest_check.latest.tag, "warn")} (see Settings)</dd>` : ""}
@@ -422,7 +446,7 @@
             <input type="text" id="scenarios-dir" value="${esc(data.scenarios_dir)}" placeholder="scenarios"></label>
           <div class="row"><button class="btn" id="scenarios-dir-choose">Choose folder…</button>
             <button class="btn" id="scenarios-dir-save">Use this folder</button>
-            <button class="btn" data-argv='${esc(JSON.stringify(["scenarios", "--scenarios-dir", data.scenarios_dir]))}'>Run aphiam scenarios</button></div>
+            <button class="btn" data-argv="${esc(JSON.stringify(["scenarios", "--scenarios-dir", data.scenarios_dir]))}">Run aphiam scenarios</button></div>
           <p class="muted small" style="margin-top:10px">Point it at a folder that already holds your GCAM outputs and APHIAM reads every scenario in it, in place.</p>
         </div>
       </div>`;
@@ -629,13 +653,21 @@
         <p class="muted small" style="margin-top:10px">The command runs in the log below. It survives a page reload, and Cancel stops it.</p>
       </div>`;
   };
+  // A number too large to send exactly becomes the largest one that is, never the least.
+  function wholeNumber(text, least) {
+    const n = Math.floor(Number(text));
+    return Number.isNaN(n) ? least : Math.min(Math.max(least, n), Number.MAX_SAFE_INTEGER);
+  }
   function readRunForm() {
     runForm.population = ($("input[name=population]:checked") || {}).value || "";
     runForm.power_sector = ($("input[name=power]:checked") || {}).value || "gcam";
     runForm.emissions_mass = ($("input[name=emissions_mass]:checked") || {}).value || "package";
     runForm.keep = $$("input[name=keep]:checked").map((e) => e.value);
-    runForm.iterations = Number($("#iterations").value || 0);
-    runForm.workers = Number($("#workers").value || 1);
+    // Whole numbers, at least 0 iterations and 1 worker. The fields show what is sent.
+    runForm.iterations = wholeNumber($("#iterations").value, 0);
+    runForm.workers = wholeNumber($("#workers").value, 1);
+    $("#iterations").value = runForm.iterations;
+    $("#workers").value = runForm.workers;
     runForm.rebuild_data = $("#rebuild").checked;
     runForm.allow_unpinned = $("#unpinned").checked;
     return {
@@ -658,7 +690,9 @@
       $("#baseline-warning").classList.toggle("hidden", e.value !== "baseline");
     }));
     $("#workers").addEventListener("change", () => { readRunForm(); state.cache = {}; render(); });
-    $$("#screen input, #screen select").forEach((e) => e.addEventListener("change", previewRunCommands));
+    // A workers change renders the screen again, which previews the commands itself.
+    $$("#screen input, #screen select").filter((e) => e.id !== "workers")
+      .forEach((e) => e.addEventListener("change", previewRunCommands));
     $$("button[data-step]").forEach((button) => button.addEventListener("click", async () => {
       const step = button.getAttribute("data-step");
       const body = readRunForm();
@@ -869,7 +903,7 @@
       <div class="card">
         <h2>Methods paragraph and bibliography</h2>
         ${data.methods ? markdown(data.methods) : `<div class="empty">Run the report step to write methods.md.</div>`}
-        <div class="row"><button class="btn" data-argv='${esc(JSON.stringify(["methods", "--region", data.region.synthetic ? data.region.path : data.region.name]))}'>Run aphiam methods</button></div>
+        <div class="row"><button class="btn" data-argv="${esc(JSON.stringify(["methods", "--region", data.region.synthetic ? data.region.path : data.region.name]))}">Run aphiam methods</button></div>
       </div>
       <div class="card">
         <h2>What this run was built from</h2>
@@ -922,7 +956,7 @@
         <td class="mono" style="font-weight:600">${esc(f.name)}</td>
         <td>${esc(f.description)}</td>
         <td>${statusPill("in development", "in_development")}${cmdLine(argv)}</td>
-        <td style="text-align:right"><button class="btn small" aria-disabled="true" data-argv='${esc(JSON.stringify(argv))}'>Run (shows what is missing)</button></td>
+        <td style="text-align:right"><button class="btn small" aria-disabled="true" data-argv="${esc(JSON.stringify(argv))}">Run (shows what is missing)</button></td>
       </tr>`;
     }).join("");
     return `
@@ -946,7 +980,7 @@
         <td class="num small">${e.seconds == null ? "" : fmt(e.seconds, 0) + " s"}</td>
         <td style="white-space:nowrap;text-align:right">
           <button class="btn small" data-copy="${esc(e.command)}">Copy</button>
-          <button class="btn small" data-argv='${esc(JSON.stringify(e.argv))}'>Rerun</button>
+          <button class="btn small" data-argv="${esc(JSON.stringify(e.argv))}">Rerun</button>
           <a class="btn small" href="/api/history/${encodeURIComponent(e.id)}/log" target="_blank">Log</a>
         </td>
       </tr>`).join("");
@@ -963,7 +997,7 @@
     const latest = inmap.latest_check;
     const keys = data.keys.length ? data.keys.map((k) => `
       <div class="row">
-        <label class="field" style="flex:1"><span><code>${esc(k.env)}</code> ${k.set ? statusPill("set", "ok") : statusPill("missing", "missing")}<br><span class="muted" style="font-weight:400">${esc(k.description)} (${esc(k.package)}) ${k.url ? `<a href="${esc(k.url)}" target="_blank" rel="noopener">Get one</a>` : ""}</span></span>
+        <label class="field" style="flex:1"><span><code>${esc(k.env)}</code> ${k.set ? statusPill("set", "ok") : statusPill("missing", "missing")}<br><span class="muted" style="font-weight:400">${esc(k.description)} (${esc(k.package)}) ${k.url ? `<a href="${esc(safeUrl(k.url))}" target="_blank" rel="noopener">Get one</a>` : ""}</span></span>
           <input type="password" autocomplete="off" data-key="${esc(k.env)}" placeholder="${k.set ? "enter a new value to replace it" : "paste the key"}"></label>
         <button class="btn" data-save-key="${esc(k.env)}">Save</button>
       </div>`).join("") : `<p class="muted">This region's packages name no credentials.</p>`;
@@ -980,10 +1014,10 @@
         <dl class="kv">
           <dt>Pinned</dt><dd>${esc(inmap.label)} <span class="mono">${esc(inmap.version || "")}</span>, model data <span class="mono">${esc(inmap.model_data_version || "")}</span> (<code>configs/inmap/${esc(inmap.name)}.yaml</code>)</dd>
           <dt>Installed</dt><dd>${inmap.installed ? `<span class="mono">${esc(inmap.installed_version || "yes")}</span>` : statusPill("not installed", "missing")}</dd>
-          <dt>Newer release?</dt><dd>${latest ? (inmap.newer_available ? statusPill("newer: " + latest.latest.tag, "warn") + ` <a href="${esc(latest.latest.url || "#")}" target="_blank" rel="noopener">release</a>` : statusPill("pinned is the latest", "ok")) + ` <span class="muted small">checked ${esc(when(latest.checked_at_utc))}</span>` : `<span class="muted">Not checked. The button below checks, and it is the only time APHIAM contacts GitHub.</span>`}</dd>
+          <dt>Newer release?</dt><dd>${latest ? (inmap.newer_available ? statusPill("newer: " + latest.latest.tag, "warn") + ` <a href="${esc(safeUrl(latest.latest.url))}" target="_blank" rel="noopener">release</a>` : statusPill("pinned is the latest", "ok")) + ` <span class="muted small">checked ${esc(when(latest.checked_at_utc))}</span>` : `<span class="muted">Not checked. The button below checks, and it is the only time APHIAM contacts GitHub.</span>`}</dd>
           <dt>Available configs</dt><dd class="mono">${esc((inmap.configs || []).join(", "))}</dd>
         </dl>
-        <div class="row"><button class="btn" data-argv='${esc(JSON.stringify(["inmap", "--check-newer", "--region", data.region.synthetic ? data.region.path : data.region.name]))}'>Check for a newer Global InMAP</button></div>
+        <div class="row"><button class="btn" data-argv="${esc(JSON.stringify(["inmap", "--check-newer", "--region", data.region.synthetic ? data.region.path : data.region.name]))}">Check for a newer Global InMAP</button></div>
         <p class="muted small" style="margin-top:10px">Adopting a new release changes every result, so it is a maintainer decision (<code>docs/how-to/releasing.md</code>).</p>
       </div>
       <div class="card">

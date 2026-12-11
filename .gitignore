@@ -22,6 +22,7 @@ dist/
 # Credentials
 .env
 .env.*
+.tmp_*
 !.env.example
 
 # Editors and OS

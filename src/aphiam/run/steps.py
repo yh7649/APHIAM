@@ -27,8 +27,9 @@ run folder (default ``results/runs/aphiam/<region>/``):
 - ``report``: tables and figures (``tables/``, ``figures/``).
 
 ``run_record.json`` records the region config, every data package's release and the
-options used. The command line is ``aphiam`` (``run/cli.py``), and these functions are what
-it calls.
+options used. One command at a time writes a run folder: it holds ``.aphiam.lock`` there
+while it works, and a second one stops with an error. The command line is ``aphiam``
+(``run/cli.py``), and these functions are what it calls.
 
 The health, comparison and report outputs are the run's results and always stay. The
 intermediate ones (``activity/``, ``emissions/``, ``inmap/``) all stay by default. Naming
@@ -38,7 +39,10 @@ finished. A kept output is reused when nothing that fed it changed, and the log 
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+import contextlib
 from dataclasses import dataclass
+import errno
 import hashlib
 import json
 from pathlib import Path
@@ -59,6 +63,11 @@ from aphiam.run.providers import (
     withheld_credentials,
 )
 
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows has no fcntl
+    fcntl = None
+
 STEPS = ("activity", "emissions", "inmap", "correct", "health", "compare", "report")
 # What runs after InMAP, in order, as after `aphiam cluster collect`.
 AFTER_INMAP = STEPS[STEPS.index("inmap") + 1 :]
@@ -66,6 +75,8 @@ FIXED_DATA = {"health": "health_baseline", "air_quality": "observations"}
 # The intermediate outputs a user can choose to keep. The results always stay.
 INTERMEDIATE = ("activity", "emissions", "inmap")
 DEFAULT_KEEP = INTERMEDIATE  # nothing is deleted unless the user asks
+# InMAP reads its iteration count from a TOML config, whose integers stop here.
+MAX_ITERATIONS = 2**63 - 1
 # Which steps read which earlier step's folder, to know when an unkept one can go.
 READS = {
     "emissions": ("activity",),
@@ -84,6 +95,10 @@ MINUTES_PER_INMAP_RUN = 300
 CLUSTER_SUGGESTION_SCENARIO_YEARS = 1
 CLUSTER_MODES = ("submit", "folder")
 EMISSIONS_STAMP = "aphiam_inputs.json"
+# Held by the command writing a run folder. A hidden name, so no screen lists it as an output.
+LOCK_NAME = ".aphiam.lock"
+# What flock raises on a file system that cannot lock, where the run goes on unlocked.
+CANNOT_LOCK = {errno.ENOLCK, errno.EOPNOTSUPP, errno.ENOTSUP}
 
 
 @dataclass(frozen=True)
@@ -889,7 +904,38 @@ def discard_unkept(run_dir: Path, steps: tuple[str, ...], keep: tuple[str, ...])
     return removed
 
 
+@contextlib.contextmanager
+def run_folder_lock(run_dir: Path) -> Iterator[None]:
+    """Keep a second command from writing the run folder at the same time (aphiam-R9,
+    run-folder-lock).
+
+    The system releases the lock when its holder ends, even when it is killed. Without fcntl
+    (Windows), or on a file system that cannot lock (some network drives), the folder is not
+    locked.
+    """
+    if fcntl is None:  # pragma: no cover - Windows
+        yield
+        return
+    run_dir.mkdir(parents=True, exist_ok=True)
+    with (run_dir / LOCK_NAME).open("a") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ProviderError(
+                f"another aphiam command is writing {run_dir}; wait for it or cancel it"
+            ) from None
+        except OSError as error:
+            if error.errno not in CANNOT_LOCK:
+                raise
+        yield
+
+
 def run_steps(region: Region, steps: tuple[str, ...], options: RunOptions) -> None:
+    with run_folder_lock(options.run_dir):
+        _run_steps(region, steps, options)
+
+
+def _run_steps(region: Region, steps: tuple[str, ...], options: RunOptions) -> None:
     functions = {
         "activity": activity,
         "emissions": emissions,

@@ -18,11 +18,21 @@ import sys
 from typing import TYPE_CHECKING, Any
 
 from aphiam.config.paths import ENV_FILE
+from aphiam.run import history
 
 if TYPE_CHECKING:
     from aphiam.run.providers import Provider, Region
 
 NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
+# aphiam-R10 (credentials-named-and-declared). Names that would change how later commands
+# run (Python, the loader, pip, git, Java for BaseX, rsync, the shell, where APHIAM keeps keys
+# and history), so .env never passes them on. APHIAM checks a key's name when it saves it.
+# This list only covers a .env edited by hand.
+STEERING = re.compile(
+    r"^(PYTHON|LD_|DYLD_|PIP_|GIT_)"
+    r"|^(PATH|HOME|ENV|BASH_ENV|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|RSYNC_RSH)$"
+    r"|^APHIAM_(ENV_FILE|HISTORY_DIR|COMMAND_ID|COMMAND_ORIGIN)$"
+)
 
 
 def env_file() -> Path:
@@ -46,13 +56,18 @@ class Credential:
 
 def file_values() -> dict[str, str]:
     """What ``.env`` says now. A long-running process (the app) reads it again each time, so
-    a key saved by another command counts at once."""
+    a key saved by another command counts at once. Steering names are left out, and so is a
+    value with a NUL character, which no environment can hold."""
     from dotenv import dotenv_values
 
     path = env_file()
     if not path.is_file():
         return {}
-    return {name: value for name, value in dotenv_values(path).items() if value is not None}
+    return {
+        name: value
+        for name, value in dotenv_values(path).items()
+        if value is not None and "\x00" not in value and not STEERING.match(name)
+    }
 
 
 def current(name: str) -> str:
@@ -69,6 +84,11 @@ def parse(entries: list[Any] | None) -> tuple[Credential, ...]:
         env = str(entry.get("env", "")).strip()
         if not NAME.match(env):
             raise ValueError(f"credential names must look like KOSIS_API_KEY, not {env!r}")
+        if STEERING.match(env):
+            raise ValueError(f"{env} would change how commands run, so it cannot be a credential")
+        if not history.SECRET_NAME.search(env):
+            # Logs and the app's output hide only the values of such names.
+            raise ValueError(f"name {env} so it ends in KEY, TOKEN, SECRET, PASSWORD or PASS")
         out.append(Credential(env, str(entry.get("description", "")), str(entry.get("url", ""))))
     return tuple(out)
 
@@ -96,23 +116,24 @@ def status(region: Region) -> list[dict[str, Any]]:
 
 
 def store(name: str, value: str, env_file: Path | None = None) -> Path:
-    """Write ``NAME=value`` into ``.env`` (replacing an existing line) and the environment."""
+    """Write ``NAME='value'`` into ``.env`` (replacing an existing line) and the environment."""
+    from dotenv import set_key
+
     env_file = env_file or globals()["env_file"]()
     if not NAME.match(name):
         raise CredentialError(f"credential names must look like KOSIS_API_KEY, not {name!r}")
+    if STEERING.match(name):
+        raise CredentialError(f"{name} would change how commands run, so it cannot be stored")
     value = value.strip()
     if not value or any(character in value for character in "\r\n"):
         raise CredentialError(f"{name} needs a one-line value")
-    lines = env_file.read_text(encoding="utf-8").splitlines() if env_file.is_file() else []
-    pattern = re.compile(rf"^\s*(export\s+)?{re.escape(name)}\s*=")
-    replaced = False
-    for index, line in enumerate(lines):
-        if pattern.match(line):
-            lines[index] = f"{name}={value}"
-            replaced = True
-    if not replaced:
-        lines.append(f"{name}={value}")
-    env_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    if "${" in value or "\\" in value or "\x00" in value:
+        # dotenv would read ${ as a reference to another setting, and some backslashes wrongly.
+        # No environment can hold a NUL, so every later command would fail.
+        raise CredentialError(f"{name}: a value with ${{, \\ or NUL cannot be stored in .env")
+    # Quoted, so a value with " #" or a quote comes back whole. dotenv writes a 0600 temporary
+    # file and moves it into place.
+    set_key(env_file, name, value, quote_mode="always")
     try:
         env_file.chmod(0o600)
     except OSError:

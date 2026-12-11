@@ -74,3 +74,70 @@ def test_a_command_whose_process_is_gone_reads_as_cancelled() -> None:
     )
     entry = history.read()[0]
     assert entry.outcome == "cancelled" and entry.message
+
+
+def test_a_value_typed_after_keys_set_is_hidden_from_history_and_log() -> None:
+    assert history.redact_argv(
+        ["keys", "--region", "r.yaml", "set", "A_API_KEY", "TESTKEY-123"]
+    ) == [
+        "keys",
+        "--region",
+        "r.yaml",
+        "set",
+        "A_API_KEY",
+        "[redacted]",
+    ]
+    # Misspelled in a terminal, the command is recorded before argparse refuses it.
+    assert history.redact_argv(["keys", "SET", "A_API_KEY", "TESTKEY-123"]) == [
+        "keys",
+        "SET",
+        "A_API_KEY",
+        "[redacted]",
+    ]
+    with pytest.raises(SystemExit):
+        cli.main(["keys", "--json", "set", "FOO_API_KEY", "TESTKEY-123"])
+    entry = history.read()[0]
+    assert entry.argv == ["keys", "--json", "set", "FOO_API_KEY", "[redacted]"]
+    assert "TESTKEY-123" not in history.history_file().read_text()
+    log = entry.log_path.read_text()
+    assert "unrecognized arguments" in log and "TESTKEY-123" not in log
+
+
+def test_a_pasted_name_and_value_after_keys_set_is_hidden() -> None:
+    with pytest.raises(SystemExit):
+        with history.recording(["keys", "set", "KOSIS_ID=TESTKEY-abc123"]) as entry:
+            print("got TESTKEY-abc123")
+            raise SystemExit("error: KOSIS_ID=TESTKEY-abc123 is not a key")
+    assert history.read()[0].argv == ["keys", "set", "KOSIS_ID=[redacted]"]
+    assert "TESTKEY" not in history.history_file().read_text()
+    assert "TESTKEY" not in entry.log_path.read_text()
+
+
+def test_keys_are_scrubbed_when_url_encoded_or_named_like_servicekey(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DATA_GO_KR_API_KEY", "TESTKEY+123/datago==")
+    monkeypatch.setenv("AIRKOREA_SERVICEKEY", "TESTKEY-servicekey-777")
+    monkeypatch.setenv("CLUSTER_LOGIN", "someone@cluster.example")
+    assert "someone@cluster.example" not in history.secret_values()
+    # Each way a URL may carry the key: quote(safe=""), quote() which keeps "/", lower case.
+    text = "a=TESTKEY%2B123%2Fdatago%3D%3D b=TESTKEY%2B123/datago%3D%3D c=TESTKEY%2b123%2fdatago%3d%3d"
+    assert "TESTKEY" not in history.scrub(text, history.secret_values())
+    with pytest.raises(SystemExit):
+        with history.recording(["check"]) as entry:
+            print("url ?serviceKey=TESTKEY%2B123%2Fdatago%3D%3D")
+            print("plus TESTKEY%2B123%2Fdatago%3D%3D and raw TESTKEY-servicekey-777")
+            print("slash TESTKEY%2B123/datago%3D%3D lower TESTKEY%2b123%2fdatago%3d%3d")
+            raise SystemExit("error: GET https://x/?k=TESTKEY%2B123%2Fdatago%3D%3D failed")
+    assert "TESTKEY" not in entry.log_path.read_text()
+    assert "TESTKEY" not in history.history_file().read_text()
+
+
+def test_a_cancelled_command_is_recorded_as_cancelled(monkeypatch: pytest.MonkeyPatch) -> None:
+    def interrupted(args) -> None:  # noqa: ARG001
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "_dispatch", interrupted)
+    with pytest.raises(SystemExit, match="cancelled"):
+        cli.main(["history"])
+    assert history.read()[0].outcome == "cancelled"

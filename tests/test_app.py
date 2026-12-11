@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import asyncio
+import io
 import json
+import os
 from pathlib import Path
+import signal
 import sys
 import time
 
+from dotenv import dotenv_values
 import pytest
 
 pytest.importorskip("starlette")
@@ -23,7 +28,7 @@ TOKEN = "test-token"
 def client(tmp_path: Path) -> TestClient:
     app = create_app(token=TOKEN, settings_dir=tmp_path / "app")
     with TestClient(app, base_url="http://127.0.0.1:8765") as client:
-        client.cookies.set("aphiam_token", TOKEN)
+        client.cookies.set("aphiam_token_8765", TOKEN)
         yield client
 
 
@@ -43,7 +48,7 @@ def test_requests_need_the_token_and_the_local_host(tmp_path: Path) -> None:
         assert client.get("/").status_code == 403
         assert client.get("/?token=wrong").status_code == 403
         page = client.get("/?token=" + TOKEN, follow_redirects=False)
-        assert page.status_code == 303 and "aphiam_token" in page.headers["set-cookie"]
+        assert page.status_code == 303 and "aphiam_token_8765=" in page.headers["set-cookie"]
         assert client.get("/api/state").status_code == 200
         assert client.get("/api/state", headers={"host": "evil.example"}).status_code == 403
         assert (
@@ -164,6 +169,24 @@ def test_the_command_box_refuses_anything_but_aphiam(client: TestClient) -> None
     assert client.post("/api/commands", json={"command": ""}).status_code == 409
     assert client.post("/api/commands", json={"command": "keys set X"}).status_code == 400
     assert client.post("/api/commands", json={"argv": ["app"]}).status_code == 409
+    # A key typed after an option, as in `keys --json set NAME VALUE`, must not reach history.
+    typed = "aphiam keys --json set FOO_API_KEY TESTKEY-123"
+    assert client.post("/api/commands", json={"command": typed}).status_code == 400
+    argv = ["keys", "--region", "korea", "set", "KOSIS_API_KEY", "TESTKEY-123"]
+    assert client.post("/api/commands", json={"argv": argv}).status_code == 400
+    # A misspelt `set` fails in the CLI only after the command is recorded.
+    for typed in ("keys SET X TESTKEY-123", "keys se X TESTKEY-123"):
+        assert client.post("/api/commands", json={"command": typed}).status_code == 400, typed
+    for argv in (["keys", "set ", "X", "Y"], ["Keys", "set", "X", "Y"]):
+        assert client.post("/api/commands", json={"argv": argv}).status_code == 400, argv
+    assert client.get("/api/commands").json()["jobs"] == []
+    status = client.post("/api/commands", json={"command": "keys --region korea --json"})
+    assert status.status_code == 200
+    client.app.state.runner.wait(status.json()["job"]["id"])
+    assert client.post("/api/commands", json={"argv": 5}).status_code == 400
+    assert client.post("/api/commands", json={"argv": "check"}).status_code == 400
+    assert client.post("/api/commands", json={"argv": ["check", "x" * 200_000]}).status_code == 400
+    assert client.post("/api/commands", json={"argv": ["--help"] * 2000}).status_code == 400
 
 
 def test_a_running_command_can_be_cancelled(
@@ -176,7 +199,7 @@ def test_a_running_command_can_be_cancelled(
 
     app = create_app(token=TOKEN, runner=slow_runner, settings_dir=tmp_path / "app2")
     with TestClient(app, base_url="http://127.0.0.1:8765") as slow_client:
-        slow_client.cookies.set("aphiam_token", TOKEN)
+        slow_client.cookies.set("aphiam_token_8765", TOKEN)
         slow = slow_runner.start(["run", "all"])
         time.sleep(0.3)
         assert slow.running
@@ -208,7 +231,7 @@ def test_keys_go_to_the_command_on_stdin_only(client: TestClient, tmp_path: Path
     assert job.outcome == "ok", job.lines
     assert "secret-value-123" not in json.dumps(job.to_dict(lines=True))
     assert "secret-value-123" not in history.history_file().read_text()
-    assert "KOSIS_API_KEY=secret-value-123" in env_file.read_text()
+    assert dotenv_values(env_file)["KOSIS_API_KEY"] == "secret-value-123"
     assert "secret-value-123" not in history.find(job.id).log_path.read_text()
 
 
@@ -288,3 +311,264 @@ def test_upload_and_choose_endpoints(
     assert client.post("/api/scenarios/choose", json={"kind": "folder"}).json() == {
         "path": "/chosen/folder"
     }
+
+
+def test_only_the_apps_own_origin_may_send_requests(client: TestClient) -> None:
+    """Another port of 127.0.0.1 is the same site, so the cookie goes with its requests.
+    Only the Origin, port included, tells the app's own page from it."""
+    for origin in ("http://127.0.0.1:9999", "http://127.0.0.1:8765.evil.example", "null"):
+        refused = client.post(
+            "/api/commands", json={"argv": ["--help"]}, headers={"origin": origin}
+        )
+        assert refused.status_code == 403, origin
+    assert client.get("/api/commands").json()["jobs"] == []
+    own = {"origin": "http://127.0.0.1:8765"}
+    assert client.post("/api/notice", json={}, headers=own).status_code == 200
+    started = client.post("/api/commands", json={"argv": ["--help"]}, headers=own)
+    assert started.status_code == 200
+    client.app.state.runner.wait(started.json()["job"]["id"])
+
+
+def test_the_token_counts_only_in_the_link_the_cookie_or_the_header(tmp_path: Path) -> None:
+    app = create_app(token=TOKEN, settings_dir=tmp_path / "app")
+    with TestClient(app, base_url="http://127.0.0.1:8765") as client:
+        assert client.get("/api/state?token=" + TOKEN).status_code == 403
+        page = client.get("/")
+        assert page.status_code == 403 and "carries the token" in page.text
+        # A non-ASCII token is refused, not a server error.
+        assert client.get("/?token=%C3%A9").status_code == 403
+        assert (
+            client.get(
+                "/api/state", headers={"cookie": "aphiam_token_8765=é".encode()}
+            ).status_code
+            == 403
+        )
+        assert (
+            client.get("/api/state", headers={"authorization": "Bearer é".encode()}).status_code
+            == 403
+        )
+        # The cookie is named for this port, so a cookie that another local server set
+        # under the shared name neither works nor replaces it.
+        assert (
+            client.get("/api/state", headers={"cookie": f"aphiam_token={TOKEN}"}).status_code
+            == 403
+        )
+        assert (
+            client.get("/api/state", headers={"cookie": f"aphiam_token_8765={TOKEN}"}).status_code
+            == 200
+        )
+    with TestClient(app, base_url="http://127.0.0.1:8766") as other:
+        page = other.get("/?token=" + TOKEN, follow_redirects=False)
+        assert "aphiam_token_8766=" in page.headers["set-cookie"]
+
+
+def test_no_other_page_can_frame_the_app(client: TestClient) -> None:
+    refused = client.get("/api/state", headers={"cookie": "aphiam_token_8765=wrong"})
+    assert refused.status_code == 403
+    for response in (client.get("/"), client.get("/static/app.css"), refused):
+        assert response.headers["x-frame-options"] == "DENY"
+        assert response.headers["content-security-policy"] == "frame-ancestors 'none'"
+
+
+def test_keys_take_only_the_regions_names_and_one_line(client: TestClient, tmp_path: Path) -> None:
+    for name in ("PYTHONPATH", "APHIAM_ENV_FILE", "--help"):
+        response = client.post("/api/keys", json={"name": name, "value": "TESTKEY-123"})
+        assert (
+            response.status_code == 400
+            and "not a key this region uses" in response.json()["error"]
+        )
+    for value in ("TESTKEY-1\nTESTKEY-2", "TESTKEY-1\rTESTKEY-2"):
+        two_lines = {"name": "KOSIS_API_KEY", "value": value}
+        assert client.post("/api/keys", json=two_lines).status_code == 400
+    assert client.get("/api/commands").json()["jobs"] == []
+    assert not (tmp_path / ".env").exists()
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0, reason="needs a folder its owner cannot read"
+)
+def test_a_bad_folder_is_refused_and_a_saved_one_falls_back(
+    client: TestClient, tmp_path: Path
+) -> None:
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    locked.chmod(0)
+    try:
+        for value in ("bad\u0000dir", "x" * 300):
+            assert client.post("/api/settings", json={"run_dir": value}).status_code == 400
+        refused = client.post("/api/scenarios", json={"scenarios_dir": str(locked)})
+        assert refused.status_code == 400 and "cannot read" in refused.json()["error"]
+        assert client.get("/api/settings").status_code == 200
+        # A settings file saved before this check heals: each screen uses the default.
+        settings = client.app.state.settings
+        settings.run_dirs = {"korea": "bad\u0000dir"}
+        settings.scenarios_dirs = {"korea": str(locked)}
+        for path in ("/api/settings", "/api/run", "/api/scenarios", "/api/results"):
+            assert client.get(path).status_code == 200, path
+        assert "bad" not in client.get("/api/settings").json()["run_dir"]
+    finally:
+        locked.chmod(0o755)
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0, reason="needs a folder its owner cannot read"
+)
+def test_a_folder_holding_an_unreadable_folder_leaves_the_screens_usable(
+    client: TestClient, tmp_path: Path
+) -> None:
+    scenarios, runs = tmp_path / "scenarios", tmp_path / "runs"
+    for locked in (scenarios / "locked", runs / "emissions"):
+        locked.mkdir(parents=True)
+        locked.chmod(0)
+    try:
+        for path, field, folder in (
+            ("/api/scenarios", "scenarios_dir", scenarios),
+            ("/api/settings", "run_dir", runs),
+        ):
+            refused = client.post(path, json={field: str(folder)})
+            assert refused.status_code == 400 and "cannot read" in refused.json()["error"]
+        settings = client.app.state.settings
+        assert not settings.scenarios_dirs and not settings.run_dirs
+        # A folder that became unreadable after it was saved: the Scenarios screen still
+        # shows its folder field, the one place to change it.
+        settings.scenarios_dirs = {"korea": str(scenarios)}
+        screen = client.get("/api/scenarios")
+        assert screen.status_code == 200 and "cannot read" in screen.json()["error"]
+        assert screen.json()["scenarios_dir"].endswith("scenarios")
+        assert client.post("/api/scenarios", json={"scenarios_dir": ""}).status_code == 200
+        assert not client.app.state.settings.scenarios_dirs
+    finally:
+        for locked in (scenarios / "locked", runs / "emissions"):
+            locked.chmod(0o755)
+
+
+def test_malformed_requests_get_a_readable_refusal(
+    client: TestClient, slow_runner: commands.Runner, tmp_path: Path
+) -> None:
+    for content in (b"{bad", b"[1]"):
+        assert client.post("/api/region", content=content).status_code == 400
+    assert client.post("/api/region", json={}).status_code == 400
+    assert client.post("/api/scenarios", json={"selected": 5}).status_code == 400
+    for workers in ("1.5", "1e400", "nan", "-3"):
+        assert client.get(f"/api/run?workers={workers}").status_code == 200, workers
+    from aphiam.app import state
+
+    asked = []
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(state, "run_screen", lambda *_, workers, **__: asked.append(workers) or {})
+        client.get("/api/run?workers=1e21")
+    assert asked == [256]
+    odd = client.post("/api/run/command", json={"step": "all", "dry_run": True, "iterations": [1]})
+    assert odd.status_code in (400, 500) and odd.json()["error"]
+
+    # A body that is not JSON, or has no step, must not start `run all`.
+    app = create_app(token=TOKEN, runner=slow_runner, settings_dir=tmp_path / "app2")
+    try:
+        with TestClient(app, base_url="http://127.0.0.1:8765") as slow_client:
+            slow_client.cookies.set("aphiam_token_8765", TOKEN)
+            assert slow_client.post("/api/run/command", content=b"{bad").status_code == 400
+            assert slow_client.post("/api/run/command", json={}).status_code == 400
+            assert slow_runner.list() == []
+    finally:
+        slow_runner.shutdown()
+
+
+def test_a_command_log_starts_no_earlier_than_its_first_line(client: TestClient) -> None:
+    runner: commands.Runner = client.app.state.runner
+    job = runner.start(["--help"])
+    runner.wait(job.id)
+    assert len(job.lines) > 2
+    lines = client.get(f"/api/commands/{job.id}?from=-2").json()["job"]["lines"]
+    assert lines == job.lines
+    assert client.get(f"/api/commands/{job.id}/stream?from=abc").status_code == 400
+    with client.stream("GET", f"/api/commands/{job.id}/stream?from=-2") as stream:
+        text = "".join(stream.iter_text())
+    assert text.count('data: "') == len(job.lines)
+
+
+def test_a_broken_upload_leaves_no_partial_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from aphiam.app import state
+
+    monkeypatch.setattr(state, "UPLOADS_DIR", tmp_path / "uploads")
+    app = create_app(token=TOKEN, settings_dir=tmp_path / "app")
+    messages = [
+        {"type": "http.request", "body": b"<scenario", "more_body": True},
+        {"type": "http.disconnect"},
+    ]
+    sent: list[dict] = []
+
+    async def receive() -> dict:
+        return messages.pop(0)
+
+    async def send(message: dict) -> None:
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/api/scenarios/upload",
+        "raw_path": b"/api/scenarios/upload",
+        "root_path": "",
+        "query_string": b"batch=batch12345&path=ref.xml",
+        "headers": [
+            (b"host", b"127.0.0.1:8765"),
+            (b"cookie", f"aphiam_token_8765={TOKEN}".encode()),
+        ],
+        "client": ("127.0.0.1", 50000),
+        "server": ("127.0.0.1", 8765),
+    }
+    asyncio.run(app(scope, receive, send))
+    assert sent[0]["status"] >= 400
+    assert not (tmp_path / "uploads" / "batch12345" / "ref.xml").exists()
+
+    # An upload onto a folder reports that, not a failed attempt to remove the folder.
+    (tmp_path / "uploads" / "batch12345" / "col").mkdir(parents=True)
+    with TestClient(app, base_url="http://127.0.0.1:8765") as client:
+        client.cookies.set("aphiam_token_8765", TOKEN)
+        onto = client.post("/api/scenarios/upload?batch=batch12345&path=col", content=b"<x/>")
+    assert onto.status_code == 500 and "IsADirectoryError" in onto.json()["error"]
+    assert (tmp_path / "uploads" / "batch12345" / "col").is_dir()
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGHUP"), reason="no SIGHUP on this platform")
+def test_serve_prints_the_link_at_once_and_stops_on_hangup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import uvicorn
+
+    from aphiam.app import serve, server, state
+
+    class Pipe(io.StringIO):
+        """Standard output sent to a file: only what was flushed is seen."""
+
+        flushed = ""
+
+        def flush(self) -> None:
+            self.flushed = self.getvalue()
+
+    stale = tmp_path / "uploads" / "batch12345" / "ref.xml"
+    stale.parent.mkdir(parents=True)
+    stale.write_text("<scenario/>")
+    monkeypatch.setattr(state, "UPLOADS_DIR", tmp_path / "uploads")
+    monkeypatch.setattr(server, "create_app", lambda **_: "the app")
+    started, handlers, kills = {}, {}, []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **options: started.update(options))
+    monkeypatch.setattr(
+        signal, "signal", lambda number, handler: handlers.update({number: handler})
+    )
+    monkeypatch.setattr(os, "kill", lambda pid, number: kills.append((pid, number)))
+    pipe = Pipe()
+    monkeypatch.setattr(sys, "stdout", pipe)
+
+    serve(port=8899, open_browser=False, token="TESTKEY-123")
+
+    assert "http://127.0.0.1:8899/?token=TESTKEY-123" in pipe.flushed
+    assert not stale.parent.exists()
+    assert 0 < started["timeout_graceful_shutdown"] <= 5
+    handlers[signal.SIGHUP](signal.SIGHUP, None)
+    assert kills == [(os.getpid(), signal.SIGINT)]

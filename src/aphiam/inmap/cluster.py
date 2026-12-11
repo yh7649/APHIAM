@@ -45,7 +45,7 @@ from aphiam.inmap.outputs import read_output
 from aphiam.inmap.run_config import config_text
 from aphiam.inmap.runner import run_scenario
 from aphiam.run.providers import RECORD_FILENAME
-from aphiam.run.steps import AFTER_INMAP
+from aphiam.run.steps import AFTER_INMAP, run_folder_lock
 
 FOLDER_FORMAT = "aphiam/cluster-folder/1"
 MANIFEST_NAME = "cluster_manifest.json"
@@ -654,6 +654,13 @@ def collect(folder: Path, run_dir: Path | None = None) -> dict[str, Any]:
     folder = folder.resolve()
     manifest = read_folder_manifest(folder)
     run_dir = (run_dir or default_run_dir(folder)).resolve()
+    if not run_dir.is_dir():
+        raise ClusterError(f"{run_dir} is not a run folder, so nothing was placed")
+    with run_folder_lock(run_dir):
+        return _collect(folder, manifest, run_dir)
+
+
+def _collect(folder: Path, manifest: dict[str, Any], run_dir: Path) -> dict[str, Any]:
     _check_bundle(manifest, run_dir)
     states, problems = [], []
     for job in manifest["jobs"]:

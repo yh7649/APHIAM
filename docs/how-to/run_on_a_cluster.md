@@ -93,7 +93,8 @@ make correct health compare report
 - `make della-status` prints a table with one row per task: done, running, waiting or
   failed, with Slurm's state. Each task takes hours.
 - `make della-fetch` copies the outputs back and runs `aphiam cluster collect`, which checks
-  every task and places the outputs in the run folder.
+  every task and places the outputs in the run folder. Collect holds the run folder's lock,
+  so no other command writes the folder meanwhile (aphiam-R9).
 - The steps after InMAP then run as usual. The correct step reads the satellite PM2.5 in the
   folder that `APHIAM_SATELLITE_PM25_DIR` names in `.env`.
 

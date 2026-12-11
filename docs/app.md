@@ -57,12 +57,20 @@ for the release after v1.
   `static/` and never load one from a CDN. Put app-only dependencies in an optional extra
   (`aphiam[app]`, also in `dev`). `aphiam app` without them says how to install them.
 - **Run commands as subprocesses** (`aphiam run ...`) and stream their output to the page. A
-  run must survive a page reload, and the user can cancel it.
+  run must survive a page reload, and the user can cancel it. A cancel ends the command's
+  whole process group. One command at a time writes a run folder (aphiam-R9), from the app
+  or a terminal. Closing the terminal that runs the app stops it like Ctrl-C, which cancels
+  its commands.
 - **Local and private.** Bind to `127.0.0.1` only. The server runs commands, so, like
   Jupyter, it opens the browser with a random token in the URL and refuses requests without
-  it. Never send anything off the machine, except the downloads a user's own run asks for.
-- **Credentials** live in `.env`. The app may write a key the user enters there, but it never
-  shows a stored key back, logs it, or records it.
+  it. The link sets a cookie named for the app's port (`aphiam_token_<port>`). After that the
+  token counts only in that cookie or an `Authorization: Bearer` header. The server refuses a
+  request whose Origin is not the app's own scheme, host and port, so a page on another port
+  of `127.0.0.1` cannot start commands, and no other page may show the app in a frame. Never
+  send anything off the machine, except the downloads a user's own run asks for.
+- **Credentials** live in `.env`. The app may write a key the user enters there, but only
+  under a name the region declares (aphiam-R10). It never shows a stored key back, logs it,
+  or records it, and it hides every key's value in a command's output.
 - **Data use and privacy notice** on first launch, taken from the README's "Data use and
   privacy":
   - don't redistribute the data the region's packages download
@@ -147,7 +155,8 @@ The project owner chose these answers to the first version's open questions.
 4. **The synthetic example stays `aphiam app --demo`**, for trying the app, tests and
    screenshots. It is not a region in `configs/regions/`.
 5. **The command box runs only `aphiam` commands and refuses `keys set`**, so keys never
-   reach the history. Settings has the write-only fields.
+   reach the history. It refuses any `keys` command that could carry a value, so `keys set`
+   with options before it too. Settings has the write-only fields.
 6. **Packages will declare their own credentials** later, together with the "set up this
    region" step ([roadmap](roadmap.md), section 1, item 5). Until then the region config lists them.
 7. **Citations are structured** (`aphiam/run/citations.py`, `docs/schemas/README.md`), as

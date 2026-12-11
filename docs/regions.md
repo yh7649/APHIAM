@@ -82,8 +82,9 @@ commands.
 `.cache/history/commands.jsonl` with when it ran, its arguments, its outcome and the path of
 its log (`.cache/history/logs/<id>.log`, which holds everything it and its subprocesses
 printed). `aphiam history` lists them. Credentials never reach the file. Arguments that look
-like secrets are redacted, and the values of `*_API_KEY`, `*_TOKEN`, `*_SECRET` and
-`*_PASSWORD` variables are replaced by `[redacted]` in the logs.
+like secrets are redacted, and so is everything after `aphiam keys set NAME`. The values of
+variables whose names end in `KEY`, `TOKEN`, `SECRET`, `PASSWORD` or `PASS` are replaced by
+`[redacted]` in the logs and in the app, as typed and URL-encoded.
 
 **Methods paragraph.** The report step (and `aphiam methods`) writes `methods.md` in the run
 folder. It holds a paragraph naming every input's version and the functions that ran, and a
@@ -169,9 +170,12 @@ environment), so the region config holds no machine paths.
    package's own workspace, `.cache/providers/<region>/<role>/`, where it keeps its
    downloads. Credentials it needs are read from APHIAM's `.env` and passed through. List
    them under `credentials:` (the variable's name, what it is for, where to get one) so
-   `aphiam check` and `aphiam keys` can say which are missing. APHIAM asks for a missing one
-   the moment the package needs it. `aphiam keys set NAME` stores one, reading the value
-   from stdin and never showing, logging or recording it.
+   `aphiam check` and `aphiam keys` can say which are missing. A name must end in `KEY`,
+   `TOKEN`, `SECRET`, `PASSWORD` or `PASS`, so the logs hide its value, and must not be one
+   that changes how commands run, such as `PATH` or `PYTHONPATH` (aphiam-R10). APHIAM asks
+   for a missing one the moment the package needs it. `aphiam keys set NAME` stores one of
+   the declared names, reading the value from stdin and never showing, logging or recording
+   it.
 3. **Write `manifest.json` in the output folder** with `schema` (checked) and `producer`
    (`{package, version, commit, …}`). APHIAM refuses a producer whose commit is not the
    pinned one unless `--allow-unpinned`.

@@ -35,11 +35,10 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import os
 from pathlib import Path
 import signal
 import sys
-
-from dotenv import load_dotenv
 
 from aphiam.analysis import ANALYSES
 from aphiam.config.paths import SCENARIO_RUNS_DIR, SCENARIOS_DIR
@@ -50,9 +49,11 @@ from aphiam.run.steps import (
     AFTER_INMAP,
     CLUSTER_MODES,
     INTERMEDIATE,
+    MAX_ITERATIONS,
     STEPS,
     RunOptions,
     parse_keep,
+    run_folder_lock,
     run_steps,
 )
 
@@ -65,6 +66,23 @@ def _region_argument(parser: argparse.ArgumentParser) -> None:
 
 def _json_argument(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--json", action="store_true", help="print the result as JSON")
+
+
+def _whole_number(minimum: int, maximum: int | None = None):
+    """An argparse type for a count of ``minimum`` or more, and ``maximum`` or less."""
+
+    def parse(text: str) -> int:
+        try:
+            value = int(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"{text!r} is not a whole number") from None
+        if value < minimum:
+            raise argparse.ArgumentTypeError(f"must be {minimum} or more, not {value}")
+        if maximum is not None and value > maximum:
+            raise argparse.ArgumentTypeError(f"must be {maximum} or less")
+        return value
+
+    return parse
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -136,8 +154,15 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--scenarios-dir", type=Path, default=SCENARIOS_DIR)
     run.add_argument("--run-dir", type=Path, help="default results/runs/aphiam/<region>")
     run.add_argument("--reference", help="the scenario every other one is compared with")
-    run.add_argument("--iterations", type=int, default=0, help="0 runs InMAP to convergence")
-    run.add_argument("--workers", type=int, default=1, help="InMAP simulations in parallel")
+    run.add_argument(
+        "--iterations",
+        type=_whole_number(0, MAX_ITERATIONS),
+        default=0,
+        help="0 runs InMAP to convergence",
+    )
+    run.add_argument(
+        "--workers", type=_whole_number(1), default=1, help="InMAP simulations in parallel"
+    )
     run.add_argument(
         "--population",
         choices=POPULATION_SOURCES,
@@ -276,6 +301,14 @@ def _check_newer_inmap(region: providers.Region, *, as_json: bool) -> None:
 
 def _keys(args: argparse.Namespace, region: providers.Region) -> None:
     if args.keys_command == "set":
+        declared = sorted(
+            {item.env for provider in region.providers.values() for item in provider.credentials}
+        )
+        if args.name not in declared:
+            raise credentials.CredentialError(
+                f"{args.name} is not a key {region.label} uses. "
+                f"It uses {', '.join(declared) or 'none'}"
+            )
         value = credentials.read_value(args.name)
         path = credentials.store(args.name, value)
         print(f"{args.name} saved to {path.name}")
@@ -514,7 +547,8 @@ def _dispatch(args: argparse.Namespace) -> None:
             from aphiam.run.methods import write_methods
 
             run_dir = (args.run_dir or SCENARIO_RUNS_DIR / region.name).resolve()
-            result = write_methods(run_dir, region)
+            with run_folder_lock(run_dir):
+                result = write_methods(run_dir, region)
             if args.json:
                 print(json.dumps(result, indent=2, ensure_ascii=False))
             else:
@@ -523,7 +557,8 @@ def _dispatch(args: argparse.Namespace) -> None:
             from importlib import import_module
 
             run_dir = (args.run_dir or SCENARIO_RUNS_DIR / region.name).resolve()
-            import_module(f"aphiam.analysis.{args.name}").run(run_dir)
+            with run_folder_lock(run_dir):
+                import_module(f"aphiam.analysis.{args.name}").run(run_dir)
         else:
             _run(args, region)
 
@@ -541,7 +576,9 @@ def _cancel_on_sigterm() -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    load_dotenv(credentials.env_file())
+    # As load_dotenv would, but without the names that would steer every later command.
+    for name, value in credentials.file_values().items():
+        os.environ.setdefault(name, value)
     argv = list(sys.argv[1:] if argv is None else argv)
     # The app is not a step of the work, so only the commands run from it are recorded.
     recording = history.recording(argv) if argv[:1] != ["app"] else contextlib.nullcontext()

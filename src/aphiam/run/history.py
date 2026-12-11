@@ -7,9 +7,10 @@ appends a *finish* line with the outcome (``ok``, ``failed``, ``cancelled``,
 ``in_development``) and how long it took. :func:`read` merges the two lines per command,
 newest first. The app's History screen and ``aphiam history`` read it.
 
-Credentials never reach the file. Arguments are redacted when they look like a secret, and the
-value of every ``*_API_KEY``, ``*_TOKEN``, ``*_SECRET`` or ``*_PASSWORD`` variable in the
-environment is replaced by ``[redacted]`` in the log.
+Credentials never reach the file. Arguments are redacted when they look like a secret, and so
+is everything after ``keys ... set NAME``. The value of every environment variable whose name
+ends in ``KEY``, ``TOKEN``, ``SECRET``, ``PASSWORD`` or ``PASS``, and each redacted argument, is
+replaced by ``[redacted]`` in the log and the finish line, as typed and URL-encoded.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -27,6 +29,7 @@ import sys
 import threading
 import time
 from typing import Any
+from urllib.parse import quote, quote_plus
 
 from aphiam.config.paths import HISTORY_DIR, PROJECT_ROOT
 
@@ -36,8 +39,8 @@ OUTCOMES = ("running", "ok", "failed", "cancelled", "in_development")
 # The app sets these so its commands carry its id and say where they came from.
 COMMAND_ID_ENV = "APHIAM_COMMAND_ID"
 ORIGIN_ENV = "APHIAM_COMMAND_ORIGIN"
-SECRET_NAME = re.compile(r"(_API_KEY|_TOKEN|_SECRET|_PASSWORD|_PASS)$", re.IGNORECASE)
-SECRET_ARGUMENT = re.compile(r"(?i)((?:key|token|secret|password)\s*=\s*)\S+")
+SECRET_NAME = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASS)$", re.IGNORECASE)
+SECRET_ARGUMENT = re.compile(r"(?i)((?:key|token|secret|password|pass)\s*=\s*)\S+")
 URL_CREDENTIAL = re.compile(r"://[^/\s:@]+:[^/\s@]+@")
 REDACTED = "[redacted]"
 
@@ -104,6 +107,15 @@ def _quote(part: str) -> str:
 
 
 def redact_argv(argv: list[str]) -> list[str]:
+    lowered = [part.lower() for part in argv]
+    if lowered[:1] == ["keys"] and "set" in lowered:
+        # A value typed after the key's name, by mistake, is hidden too, as is one after a
+        # misspelled SET, which the record keeps before the command line is checked.
+        cut = lowered.index("set") + 2
+        argv = argv[:cut] + [REDACTED] * len(argv[cut:])
+        # So is the value of a pasted NAME=VALUE line.
+        if len(argv) >= cut and "=" in argv[cut - 1]:
+            argv[cut - 1] = argv[cut - 1].partition("=")[0] + "=" + REDACTED
     out = []
     for part in argv:
         part = SECRET_ARGUMENT.sub(lambda m: m.group(1) + REDACTED, part)
@@ -119,6 +131,41 @@ def secret_values(environment: dict[str, str] | None = None) -> list[str]:
         for name, value in environment.items()
         if SECRET_NAME.search(name) and len(value.strip()) >= 6
     ]
+
+
+def _pattern(values: tuple[str, ...]) -> str:
+    """A regex for each value as typed and URL-encoded, longest first.
+
+    Values shorter than six characters are left alone.
+    """
+    forms = {
+        form
+        for value in values
+        if len(value.strip()) >= 6
+        for form in (value, quote(value), quote(value, safe=""), quote_plus(value))
+    }
+    return "|".join(_escape(form) for form in sorted(forms, key=len, reverse=True))
+
+
+def _escape(form: str) -> str:
+    """``form`` as a regex whose percent escapes match in upper or lower case."""
+    parts = re.split(r"(%[0-9A-F]{2})", form)
+    return "".join(
+        "%(?i:" + part[1:] + ")" if index % 2 else re.escape(part)
+        for index, part in enumerate(parts)
+    )
+
+
+@lru_cache(maxsize=16)
+def _compiled(values: tuple[str, ...]) -> re.Pattern[str] | None:
+    source = _pattern(values)
+    return re.compile(source) if source else None
+
+
+def scrub(text: str, values: list[str]) -> str:
+    """``text`` with each of ``values`` replaced by ``[redacted]``."""
+    pattern = _compiled(tuple(values))
+    return pattern.sub(REDACTED, text) if pattern else text
 
 
 def _backed_by(stream, descriptor: int) -> bool:
@@ -157,7 +204,8 @@ class _Tee:
         log_path.parent.mkdir(parents=True, exist_ok=True)
         self.path = log_path
         self.log = log_path.open("ab")
-        self.secrets = [value.encode() for value in secrets_to_scrub]
+        source = _pattern(tuple(secrets_to_scrub))
+        self.secrets = re.compile(source.encode()) if source else None
         self.lock = threading.Lock()
         sys.stdout.flush()
         sys.stderr.flush()
@@ -184,9 +232,7 @@ class _Tee:
             self._write(text.encode("utf-8", errors="replace"))
 
     def _scrub(self, chunk: bytes) -> bytes:
-        for value in self.secrets:
-            chunk = chunk.replace(value, REDACTED.encode())
-        return chunk
+        return self.secrets.sub(REDACTED.encode(), chunk) if self.secrets else chunk
 
     def _write(self, chunk: bytes, *, final: bool = False) -> None:
         """Scrub whole lines, so a key split across two reads is still caught."""
@@ -268,7 +314,15 @@ def recording(argv: list[str], *, origin: str | None = None) -> Iterator[Entry]:
             "pid": entry.pid,
         }
     )
-    tee = _Tee(entry.log_path, secret_values())
+    # What redaction hid is scrubbed too, as argparse may print it back.
+    hidden = [
+        form
+        for part, shown in zip(argv, entry.argv)
+        if part != shown
+        for form in (part, part.partition("=")[2])
+    ]
+    to_scrub = secret_values() + hidden
+    tee = _Tee(entry.log_path, to_scrub)
     started = time.monotonic()
     outcome, message = "ok", ""
     try:
@@ -277,7 +331,12 @@ def recording(argv: list[str], *, origin: str | None = None) -> Iterator[Entry]:
         code = error.code
         if code not in (None, 0):
             message = str(code) if not isinstance(code, int) else f"exit status {code}"
-            outcome = "in_development" if message.startswith("in development") else "failed"
+            if message == "cancelled":
+                outcome = "cancelled"
+            elif message.startswith("in development"):
+                outcome = "in_development"
+            else:
+                outcome = "failed"
         raise
     except KeyboardInterrupt:
         outcome, message = "cancelled", "interrupted"
@@ -286,6 +345,7 @@ def recording(argv: list[str], *, origin: str | None = None) -> Iterator[Entry]:
         outcome, message = "failed", f"{type(error).__name__}: {error}"
         raise
     finally:
+        message = scrub(message, to_scrub)
         seconds = round(time.monotonic() - started, 3)
         tee.close()
         if message:

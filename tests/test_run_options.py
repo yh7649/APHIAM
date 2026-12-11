@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import errno
 import json
 from pathlib import Path
+import subprocess
+import sys
 
 import pytest
 
@@ -120,3 +123,93 @@ def test_the_health_step_warns_when_inmap_did_not_converge(
         )
         run.health(load_region("korea"), run.RunOptions(run_dir=tmp_path))
         assert (note in capsys.readouterr().out) is not converged
+
+
+HOLD_LOCK = """
+import sys, time
+from pathlib import Path
+from aphiam.run.steps import run_folder_lock
+with run_folder_lock(Path(sys.argv[1])):
+    print("held", flush=True)
+    time.sleep(60)
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no fcntl, so the run folder is not locked")
+def test_one_command_at_a_time_writes_a_run_folder(tmp_path: Path) -> None:
+    from aphiam.run.providers import ProviderError, load_region
+
+    region = load_region("korea")
+    options = run.RunOptions(run_dir=tmp_path)
+    with run.run_folder_lock(tmp_path):
+        with pytest.raises(ProviderError, match="another aphiam command is writing"):
+            run.run_steps(region, (), options)
+    run.run_steps(region, (), options)
+    # A command killed mid-run, as when its terminal is closed, leaves the folder free.
+    holder = subprocess.Popen(
+        [sys.executable, "-c", HOLD_LOCK, str(tmp_path)], stdout=subprocess.PIPE, text=True
+    )
+    try:
+        assert holder.stdout.readline().strip() == "held"
+        with pytest.raises(ProviderError, match="another aphiam command is writing"):
+            run.run_steps(region, (), options)
+    finally:
+        holder.kill()
+        holder.wait()
+    run.run_steps(region, (), options)
+    assert [path.name for path in tmp_path.iterdir()] == [".aphiam.lock"]
+    with run.run_folder_lock(tmp_path):
+        with pytest.raises(SystemExit, match="another aphiam command is writing"):
+            cli.main(["methods", "--run-dir", str(tmp_path)])
+        with pytest.raises(SystemExit, match="another aphiam command is writing"):
+            cli.main(["analysis", "sensitivity", "--run-dir", str(tmp_path)])
+    assert not (tmp_path / "methods.md").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no fcntl, so the run folder is not locked")
+def test_a_run_goes_on_unlocked_where_the_file_system_cannot_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from aphiam.run.providers import load_region
+
+    def cannot_lock(*args) -> None:
+        raise OSError(errno.ENOLCK, "No locks available")
+
+    monkeypatch.setattr(run.fcntl, "flock", cannot_lock)
+    run.run_steps(load_region("korea"), (), run.RunOptions(run_dir=tmp_path))
+
+
+def test_iterations_and_workers_must_be_whole_numbers_in_range() -> None:
+    too_many = str(2**63)  # more than InMAP's TOML config can hold
+    for option in (["-5"], ["2.7"], [too_many], ["0", "--workers", "0"]):
+        with pytest.raises(SystemExit):
+            cli.build_parser().parse_args(["run", "all", "--iterations", *option])
+    args = cli.build_parser().parse_args(["run", "all", "--iterations", str(2**63 - 1)])
+    assert args.iterations == 2**63 - 1
+
+
+def test_the_run_screen_refuses_counts_that_are_not_whole_numbers() -> None:
+    from aphiam.app import state
+
+    info = next(r for r in state.list_regions() if r.name == "korea")
+    common = dict(
+        run_dir=None,
+        scenarios_dir=None,
+        reference=None,
+        population=None,
+        power_sector=None,
+        keep=None,
+        rebuild_data=False,
+        allow_unpinned=False,
+        cluster=None,
+    )
+    argv = state.run_command(info, "all", iterations=2.0, workers=4, **common)
+    assert argv[-4:] == ["--iterations", "2", "--workers", "4"]
+    for bad in (-5, 2.7, True, "3", float("nan")):
+        for name in ("iterations", "workers"):
+            counts = {"iterations": None, "workers": None, name: bad}
+            with pytest.raises(ValueError, match=f"{name} must be a whole number"):
+                state.run_command(info, "all", **counts, **common)
+    for bad in (1e300, 2**63):
+        with pytest.raises(ValueError, match="iterations must be 9223372036854775807 or less"):
+            state.run_command(info, "all", iterations=bad, workers=None, **common)

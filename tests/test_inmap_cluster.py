@@ -16,6 +16,8 @@ from aphiam.health.assess import _complete_jobs
 from aphiam.inmap import cluster
 from aphiam.inmap.installation import file_checksum
 from aphiam.inmap.jobs import load_run_jobs
+from aphiam.run.providers import ProviderError
+from aphiam.run.steps import run_folder_lock
 
 STACK = {"height": 100.0, "diam": 5.0, "temp": 373.15, "velocity": 20.0}
 SETTINGS = {
@@ -313,6 +315,20 @@ def test_collect_places_outputs_as_a_local_run_would(tmp_path: Path, monkeypatch
     assert [task["slurm_job_id"] for task in record["tasks"]] == ["5001", "5002"]
     summary = json.loads((run_dir / "inmap" / "run_summary.json").read_text())
     assert summary["all_complete"] and summary["runs"][0]["output"].startswith(str(run_dir))
+
+
+def test_collect_waits_for_a_command_writing_the_run(tmp_path: Path, monkeypatch) -> None:
+    folder = _folder(tmp_path)
+    _run_tasks(tmp_path, monkeypatch, folder)
+    with run_folder_lock(tmp_path / "run"):
+        with pytest.raises(ProviderError, match="another aphiam command is writing"):
+            cluster.collect(folder)
+    assert not (tmp_path / "run" / "inmap" / "outputs").exists()
+    assert cluster.collect(folder)["jobs"] == 2
+    # A mistyped --run-dir is refused without making the folder.
+    with pytest.raises(cluster.ClusterError, match="not a run folder"):
+        cluster.collect(folder, tmp_path / "no-such-run")
+    assert not (tmp_path / "no-such-run").exists()
 
 
 def test_collect_names_a_missing_task_and_places_nothing(tmp_path: Path, monkeypatch) -> None:
