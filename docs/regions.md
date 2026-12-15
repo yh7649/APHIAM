@@ -51,8 +51,9 @@ scenarios, so a later run reuses them while the pinned release is unchanged.
 The options (`aphiam run --help`) are `--region`, `--scenarios-dir`, `--run-dir`,
 `--reference`, `--iterations` (0, the default, runs InMAP to convergence), `--workers`,
 `--population` (`gcam` or `baseline`), `--power-sector` (`macro` is in development),
-`--emissions-mass` (`package`, the default, or `gcam`, which takes GCAM's own non-CO2
-emissions, spatially allocated by the region's package, and needs `gcam_mass_args` below),
+`--emissions-mass` (`package`, or `gcam`, which takes GCAM's own non-CO2 emissions, spatially
+allocated by the region's package, and needs `gcam_mass_args` below. Without the option, the
+region config's `emissions.mass` decides, and `package` when it sets none),
 `--emissions-workspace`, `--rebuild-data`, `--allow-unpinned` (a development run with a
 package not at its pinned commit, which the run record notes), `--keep` (below),
 `--cluster` and `--cluster-config` (below).
@@ -102,7 +103,8 @@ gcam:
 activity:
   power_sector: gcam           # macro: in development
 emissions:
-  mass: package                # gcam: GCAM's own masses, spatially allocated by the package (needs gcam_mass_args)
+  mass: gcam                   # GCAM's own masses, placed by the package (needs gcam_mass_args).
+                               # package: the package's own masses. Korea's main runs use gcam.
 inmap: global_inmap            # configs/inmap/global_inmap.yaml
 providers:
   emissions:

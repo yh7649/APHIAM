@@ -26,9 +26,11 @@ is meant to become.
 
 APHIAM is for GCAM modelers. You drop the output of your GCAM runs in and pick your
 region. For every scenario against a reference scenario, you get air pollutant emissions
-from region-specific emission factors (for South Korea, calibrated to its national emission
-inventory), PM2.5 from InMAP, and the deaths attributable to that PM2.5 by district,
-province and region.
+placed on the map with the region's data package, PM2.5 from InMAP, and the deaths
+attributable to that PM2.5 by district, province and region. The emissions are GCAM's own,
+or the region's emission factors applied to GCAM's activity. South Korea's main runs take
+GCAM-KAIST's own, which are calibrated to Korea's national emission inventory when
+GCAM-KAIST loads nzk-emissions' CAPSS-based input files.
 
 It is not a tool for air quality or health specialists. InMAP is a reduced-complexity air
 quality model, or RCM (Tessum et al. 2017, Thakrar et al. 2022), and the health impact
@@ -109,11 +111,13 @@ same choices on its screens.
   behind the emissions. `--population baseline` uses the baseline's counts instead, and
   APHIAM warns that population then no longer matches the GCAM run's.
 - **Power sector.** GCAM's own (`--power-sector gcam`). MACRO is in development.
-- **Emission masses.** By default they come from the region's emissions package, which
-  applies its own factors to GCAM's activity. The other choice is GCAM's own non-CO2
-  emissions, which the package maps to its source groups and allocates spatially
-  (`--emissions-mass package` or `gcam`). The second needs a region package that can take
-  GCAM's masses (`gcam_mass_args` in the region config).
+- **Emission masses.** Either the region's emissions package applies its own factors to
+  GCAM's activity, or GCAM's own non-CO2 emissions are used, which the package maps to its
+  source groups and allocates spatially (`--emissions-mass package` or `gcam`). The second
+  needs a region package that can take GCAM's masses (`gcam_mass_args` in the region
+  config). The region config's `emissions.mass` sets the default, and `package` when it sets
+  none. Korea's is `gcam`, so its main runs take GCAM-KAIST's own emissions, and the
+  package's own masses are the check (nzk-emissions' S5).
 - **InMAP version.** The pinned Global InMAP in `configs/inmap/`. Adopting a newer release
   changes every result, so it is a maintainer decision.
 - **Saving outputs.** Everything stays by default. To save space, name the intermediate

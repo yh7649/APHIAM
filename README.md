@@ -4,14 +4,16 @@
 region-specific data.**
 
 APHIAM is for GCAM modelers. You drop in the output of your GCAM runs and pick your region.
-APHIAM turns each scenario's activity into air pollutant emissions with region-specific
-emission factors (for South Korea, calibrated to its national emission inventory). It runs
-those emissions through InMAP (Intervention Model for Air Pollution, Tessum et al. 2017) for
-PM2.5, in InMAP's global configuration, Global InMAP (Thakrar et al. 2022). Then it estimates
-the deaths attributable to them by district, province and nationally, against a reference
-scenario. Unlike global source-receptor models such as TM5-FASST (Van Dingenen et al. 2018),
-APHIAM takes its emissions, population and mortality from data built for the region, at the
-resolution of the region's own districts.
+APHIAM takes each scenario's air pollutant emissions, either GCAM's own or the region's
+emission factors applied to its activity, and places them on the map with the region's data
+package. South Korea's main runs take GCAM-KAIST's own emissions (nzk-emissions' S5), which are
+calibrated to Korea's national emission inventory when GCAM-KAIST loads nzk-emissions'
+CAPSS-based input files. It runs those emissions through InMAP (Intervention Model for Air
+Pollution, Tessum et al. 2017) for PM2.5, in InMAP's global configuration, Global InMAP
+(Thakrar et al. 2022). Then it estimates the deaths attributable to them by district, province
+and nationally, against a reference scenario. Unlike global source-receptor models such as
+TM5-FASST (Van Dingenen et al. 2018), APHIAM takes its emissions, population and mortality from
+data built for the region, at the resolution of the region's own districts.
 
 APHIAM is not a tool for air quality or health specialists. InMAP is a reduced-complexity
 air quality model, or RCM (Tessum et al. 2017, Thakrar et al. 2022), and the health impact

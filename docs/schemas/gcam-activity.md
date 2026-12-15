@@ -46,8 +46,9 @@ health step uses it as the national population.
 
 ## Optional: GCAM's own emissions
 
-A run that takes its emission masses from GCAM (`aphiam run --emissions-mass gcam`) also
-writes each scenario's own non-CO2 emissions per technology, from the same scenario file
+A run that takes its emission masses from GCAM (`aphiam run --emissions-mass gcam`, or a
+region config whose `emissions.mass` is `gcam`) also writes each scenario's own non-CO2
+emissions per technology, from the same scenario file
 (`queries/emissions_by_technology.xq`, or the streaming XML reader):
 
 ```text

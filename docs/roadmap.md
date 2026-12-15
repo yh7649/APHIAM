@@ -110,10 +110,10 @@ explains how to update and release APHIAM. The modeling choices are in
    - **Runs on GCAM's own masses** (`--emissions-mass gcam`, 2026-11-11). APHIAM reads
      GCAM's non-CO2 emissions per technology, and the data package only allocates them
      spatially. Korea declares nzk-emissions' `gcam_mass_args`, and the pinned v1.2.0
-     accepts them, so a Korea run can use it. Since 2026-12-15 the Korea config says `mass: gcam`, the
-     project owner's decision for the main runs (nzk-emissions' S5), with `package` as the
-     check. Once GCAM-KAIST reads the CAPSS-based non-CO2 input files, both ways should agree
-     in 2021 wherever CAPSS has an estimate.
+     accepts them, so a Korea run can use it. Since 2026-12-15 the Korea config says
+     `mass: gcam`, the project owner's decision for the main runs (nzk-emissions' S5), with
+     `package` as the check. Once GCAM-KAIST reads the CAPSS-based non-CO2 input files, both
+     ways should agree in 2021 wherever CAPSS has an estimate.
 4. **Mortality at a coarser level than population** (province rates for every district),
    if small-district rates are too noisy.
 5. Parked: health effects of other pollutants (ozone, NO2), and of emission changes

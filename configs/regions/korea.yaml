@@ -23,8 +23,9 @@ activity:
 emissions:
   # gcam: GCAM-KAIST's own non-CO2 masses, spatially allocated by nzk-emissions (through
   # gcam_mass_args below). The main runs use it (nzk-emissions' S5,
-  # gcam-emissions-for-main-runs, 2026-12-15). It needs a GCAM-KAIST that loads nzk-emissions'
-  # CAPSS-based non-CO2 input files, or the masses are CEDS-based.
+  # gcam-emissions-for-main-runs). It needs a GCAM-KAIST that loads nzk-emissions' CAPSS-based
+  # non-CO2 input files, or the masses are CEDS-based. A pollutant GCAM-KAIST does not report
+  # keeps the package's own masses.
   # package: nzk-emissions computes the masses from GCAM's activity and Korean factors, the
   # check beside the main runs (aphiam run --emissions-mass package).
   mass: gcam
@@ -42,11 +43,14 @@ providers:
     # 2100 at most, with past-source years scaled by population (its F2).
     source: git+https://github.com/yh7649/nzk-emissions.git@4941de194ade0b9dbe8f394021936fbd0ae04032
     commit: 4941de194ade0b9dbe8f394021936fbd0ae04032
-    # --power-factors picks power's emission factors: capss_only (calibrated to CAPSS 2021,
-    # like every other source) or kepco (KEPCO's uncalibrated, facility-reported factors,
-    # from the nzk-emissions-kepco plug-in below). To use kepco, change only that word.
-    # Installing the plug-in alone changes no factor
-    # (aphiam-R3, korea-kepco-plugin-listed-capss-only-default).
+    # --power-factors picks power's emission factors in nzk-emissions' own masses: capss_only
+    # (calibrated to CAPSS 2021, like every other source) or kepco (KEPCO's uncalibrated,
+    # facility-reported factors, from the nzk-emissions-kepco plug-in below). To use kepco,
+    # change only that word. Installing the plug-in alone changes no factor
+    # (aphiam-R3, korea-kepco-plugin-listed-capss-only-default). With mass: gcam, power's mass
+    # of a pollutant GCAM-KAIST reports follows the non-CO2 input files GCAM-KAIST loaded
+    # (capss_only, or kepco with _kepco in the file names). This word then changes only how
+    # that mass splits over power's groups, and the pollutants the package fills.
     # The bundle holds every year of each scenario's activity from 2021 on (aphiam-R5).
     command: [nzk-emissions, build, --activity, "{activity_dir}", --output-dir, "{output_dir}",
               --power-factors, capss_only]
@@ -56,7 +60,7 @@ providers:
     plugins:
       # KEPCO's measured power-plant emission factors. The build uses them only with
       # --power-factors kepco in the command above, and the bundle's manifest says which
-      # factors were used (power_factors). Release v1.0.1.
+      # factors the package's own masses used (power_factors). Release v1.0.1.
       - package: nzk-emissions-kepco
         source: git+https://github.com/yh7649/nzk-emissions-kepco.git@5ba591c3cf6e8df95c9e3abe2ea2cd3e6290c3dc
         commit: 5ba591c3cf6e8df95c9e3abe2ea2cd3e6290c3dc
@@ -95,9 +99,10 @@ health:
 
 compare:
   # The evaluation year: the reference scenario's InMAP simulation is compared with this
-  # year's monitor means. (Separately, the emission factors are calibrated to CAPSS 2021, so
-  # 2021 emissions equal CAPSS totals by construction, except power when the build runs with
-  # --power-factors kepco.)
+  # year's monitor means. (Separately, 2021 emissions equal CAPSS totals by construction in
+  # package mode, except power with --power-factors kepco. With mass: gcam they equal CAPSS
+  # only where CAPSS covers the source and GCAM-KAIST loads nzk-emissions' capss_only
+  # CAPSS-based non-CO2 input files. Without those files GCAM-KAIST's masses are CEDS-based.)
   year: 2021
   # The run stops when more than this share of analysis-ready monitors has no coordinates,
   # or more than this share of the selected ones falls outside the InMAP grid.

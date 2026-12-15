@@ -173,8 +173,9 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--emissions-mass",
         choices=("package", "gcam"),
-        help="where emission masses come from: the region's emissions package (default), or "
-        "GCAM's own non-CO2 output, spatially allocated by the package (needs gcam_mass_args)",
+        help="where emission masses come from: the region's emissions package, or GCAM's own "
+        "non-CO2 output, spatially allocated by the package (needs gcam_mass_args). Default: "
+        "the region config's emissions.mass, else package",
     )
     run.add_argument("--emissions-workspace", type=Path, help="reuse an emissions workspace")
     run.add_argument("--rebuild-data", action="store_true", help="rebuild fixed datasets")

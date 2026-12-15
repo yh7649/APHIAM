@@ -354,7 +354,7 @@ The terms that matter most for the paper and for day-to-day writing. Each links 
 *Source:* [EEA 2023][EEA2023Guidebook] A.8 §5.3; [GCAM v9.1 docs: GCAM-USA][GCAMv91USA].\
 *Instead of:* frozen, held (alone), zero control (outside quotation).
 
-<a id="emission-factor-trajectory"></a>**emission factor trajectory** (GCAM: emission factor pathways): Future emission factors set by assumption: GCAM's SSPs used "region-, sector-, and fuel-specific pollutant emission factor pathways". Rao et al. build "trajectories for emission factors" between CLE and MTFR. EEA projections are WOM ("formerly known as business as usual"), WEM and WAM. In nzk-emissions, emission factor multipliers on the base-year factors produce the trajectories.\
+<a id="emission-factor-trajectory"></a>**emission factor trajectory** (GCAM: emission factor pathways): Future emission factors set by assumption: GCAM's SSPs used "region-, sector-, and fuel-specific pollutant emission factor pathways". Rao et al. build "trajectories for emission factors" between CLE and MTFR. EEA projections are WOM ("formerly known as business as usual"), WEM and WAM. In nzk-emissions' own masses, emission factor multipliers on the base-year factors produce the trajectories. Korea's main runs take GCAM-KAIST's own emissions instead, where GCAM's GDP controls cut only the coefficients they are attached to and every other coefficient stays at its 2021 value (nzk-emissions `docs/decisions.csv`, decisions S5 and N21). Once GCAM-KAIST's pollution-control menu (its pull request #20) is merged and a run loads it, the control curve that run's configuration picks sets the trajectories.\
 *Source:* [GCAM v9.1 docs: Emissions][GCAMv91Emissions]; [Rao et al. 2017][Rao2017Future] §2.3; [EEA 2023][EEA2023Guidebook] A.8 §2.\
 *Instead of:* cleanup scenario, future cleanup, lever preset and pathway (alone, for factors). Also emission factor multipliers (for the trajectory itself).
 
@@ -455,8 +455,8 @@ The terms that matter most for the paper and for day-to-day writing. Each links 
 *Source:* [GCAM v9.1 docs: Emissions][GCAMv91Emissions].\
 *Instead of:* cohort (for a vintage group).
 
-<a id="gcam-kaist-s-own-emissions"></a>**GCAM-KAIST's own emissions** (model-reported): The non-CO2 emissions a GCAM version reports, "initialized from the CEDS inventory (Hoesly et al 2018)", calibrated as calibration-year emissions over driver, then projected with GCAM's coefficients and controls. In identifiers, `gcam_emissions`. For a group with no CAPSS category, nzk-emissions may fill the gap with GCAM-KAIST's own 2021 emissions over its 2021 activity (`factor_method = gcam_gap_fill`).\
-*Source:* [GCAM v9.1 docs: Emissions][GCAMv91Emissions], Initialization; [Gidden et al. 2019][Gidden2019Global], p. 1444.\
+<a id="gcam-kaist-s-own-emissions"></a>**GCAM-KAIST's own emissions** (model-reported): The non-CO2 emissions a GCAM version reports, "initialized from the CEDS inventory (Hoesly et al 2018)", calibrated as calibration-year emissions over driver, then projected with GCAM's coefficients and controls. A GCAM-KAIST that loads nzk-emissions' CAPSS-based non-CO2 input files takes CAPSS's emissions as its calibration-year emissions instead, where CAPSS covers the source (nzk-emissions `docs/gcam_nonco2.md`). Korea's main runs take GCAM-KAIST's own emissions, and nzk-emissions only allocates them spatially (nzk-emissions `docs/decisions.csv`, decision S5). In identifiers, `gcam_emissions`. For a group with no CAPSS category, nzk-emissions may fill the gap with GCAM-KAIST's own 2021 emissions over its 2021 activity (`factor_method = gcam_gap_fill`).\
+*Source:* [GCAM v9.1 docs: Emissions][GCAMv91Emissions], Initialization; [Gidden et al. 2019][Gidden2019Global], p. 1444; [GCAM v9.1 docs: GCAM-USA][GCAMv91USA].\
 *Instead of:* native, GCAM-native and native emissions ("native" is reserved for "native units"). Also `gcam_native_proxy` (for the gap-filling factor).
 
 <a id="core-gcam"></a>**core GCAM**: JGCRI's public GCAM release ("core GCAM" in GCAM's own documentation, e.g. "a different paradigm than in core GCAM"). Name the version (v9.1). GCAM-KAIST is KAIST's Korea-focused version built on it.\
@@ -1094,7 +1094,7 @@ Korea is APHIAM's working example. These terms name Korean institutions, data an
 
 ### Scenarios and emission factors
 
-<a id="gcam-kaist"></a>**GCAM-KAIST**: KAIST's Korea-focused version of GCAM, built on core GCAM. It is the source of scenario activity and of the GCAM-KAIST's-own-emissions comparisons.
+<a id="gcam-kaist"></a>**GCAM-KAIST**: KAIST's Korea-focused version of GCAM, built on core GCAM. It is the source of scenario activity. Korea's main runs also take its own emissions, which nzk-emissions only allocates spatially, and nzk-emissions' factors applied to its activity are the check (nzk-emissions `docs/decisions.csv`, decision S5).
 
 <a id="reference-scenario-ref-and-net-zero-scenario-nz-of-gcam-kaist"></a>**reference scenario (`ref`) and net-zero scenario (`nz`) of GCAM-KAIST**: The two GCAM-KAIST scenarios read today, labeled by their database names. Their policy content (what `ref` assumes, the gases, regions and target year of `nz`, and the socio-economic assumptions) is not yet documented. Until it is, call them the reference scenario and GCAM-KAIST's net-zero scenario, and write the labels in code font.\
 *Instead of:* no policy, NZ scenario.
@@ -1102,7 +1102,7 @@ Korea is APHIAM's working example. These terms name Korean institutions, data an
 <a id="calibration-scenario"></a>**calibration scenario** (nzk-emissions): The scenario whose 2021 activity a factor table is calibrated on. In the build every scenario is calibrated on its own 2021 activity. The stage 3 diagnostics, the expected factor table and the historical-trend sensitivity run use one calibration scenario, `ref` by default. Independent of APHIAM's reference scenario.\
 *Instead of:* base scenario, reference scenario (for this role).
 
-<a id="implied-emission-factors-calibrated-to-capss-2021"></a>**implied emission factors calibrated to CAPSS 2021**: nzk-emissions' main emission factors: for each emission factor group, CAPSS 2021 emissions divided by the group's GCAM-KAIST 2021 activity, applied to every member technology's activity in every model year (`factor_method = capss_2021_calibrated`). They reproduce CAPSS 2021 by construction.\
+<a id="implied-emission-factors-calibrated-to-capss-2021"></a>**implied emission factors calibrated to CAPSS 2021**: nzk-emissions' own emission factors: for each emission factor group, CAPSS 2021 emissions divided by the group's GCAM-KAIST 2021 activity, applied to every member technology's activity in every model year (`factor_method = capss_2021_calibrated`). They reproduce CAPSS 2021 by construction. The masses they give are the check beside Korea's main runs, which take GCAM-KAIST's own emissions, and they fill any pollutant GCAM-KAIST does not report (nzk-emissions `docs/decisions.csv`, decision S5).\
 *Source:* [McDuffie et al. 2020][McDuffie2020Global]; [IPCC 2006][IPCC2006Guidelines], Vol. 1 Ch. 6.\
 *Instead of:* CAPSS-calibrated group factor, calibrated factor and bottom-up factors. Also `calibrated` and `capss_calibrated` (as codes).
 
