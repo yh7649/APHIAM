@@ -7,6 +7,7 @@ import tomllib
 from types import SimpleNamespace
 
 import geopandas as gpd
+from geopandas.testing import assert_geodataframe_equal
 import pytest
 from scipy.io import netcdf_file
 from shapely.geometry import Point, box
@@ -18,7 +19,7 @@ from aphiam.inmap.emission_inputs import (
     validate_emissions_shapefile,
 )
 from aphiam.inmap.jobs import load_run_jobs, prepare_run_instructions, run_all
-from aphiam.inmap.outputs import difference_outputs
+from aphiam.inmap.outputs import difference_outputs, read_output
 from aphiam.inmap.run_config import write_config
 from aphiam.inmap.runner import run_scenario
 from aphiam.run.development import InDevelopment
@@ -378,3 +379,17 @@ def test_difference_is_reference_minus_policy(tmp_path: Path) -> None:
         tmp_path / "reference.shp", tmp_path / "policy.shp", tmp_path / "difference.gpkg"
     )
     assert difference["delta_TotalPM25"].tolist() == [2.0, 4.0]
+
+
+def test_output_reads_like_a_plain_read(tmp_path: Path) -> None:
+    """read_output reads through Arrow. Cell order, dtypes and values match a plain read,
+    including an empty value and an integer field."""
+    _output(tmp_path / "output.shp", (3.0, 5.0))
+    frame = gpd.read_file(tmp_path / "output.shp")
+    frame["TotalPop"] = [100.0, float("nan")]
+    frame["cells"] = [1, 2]
+    frame.to_file(tmp_path / "output.shp")
+    plain = gpd.read_file(tmp_path / "output.shp").rename(columns={"PrimPM25": "PrimaryPM25"})
+    read = read_output(tmp_path / "output.shp")
+    assert list(read.dtypes) == list(plain.dtypes)
+    assert_geodataframe_equal(read, plain)
