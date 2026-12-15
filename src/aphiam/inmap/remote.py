@@ -108,7 +108,8 @@ def read_settings(environ: dict[str, str] | None = None) -> Settings:
     if missing:
         raise ClusterError(
             f"set {' and '.join(missing)} in .env (see .env.example), for example "
-            "CLUSTER_LOGIN=<netid>@della.princeton.edu and CLUSTER_ROOT=/scratch/gpfs/<group>/<netid>"
+            "CLUSTER_LOGIN=<netid>@della.princeton.edu and "
+            "CLUSTER_ROOT=/scratch/gpfs/<group>/<your folder>"
         )
     if not LOGIN_PATTERN.match(login):
         raise ClusterError(f"CLUSTER_LOGIN must look like netid@host, not {login!r}")
