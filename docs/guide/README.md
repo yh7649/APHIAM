@@ -24,13 +24,13 @@ is meant to become.
 
 ## 1. What APHIAM is for, and what it is not
 
-APHIAM is for GCAM modelers. You drop the output of your GCAM runs in and pick your
-region. For every scenario against a reference scenario, you get air pollutant emissions
-placed on the map with the region's data package, PM2.5 from InMAP, and the deaths
-attributable to that PM2.5 by district, province and region. The emissions are GCAM's own,
-or the region's emission factors applied to GCAM's activity. South Korea's main runs take
-GCAM-KAIST's own, which are calibrated to Korea's national emission inventory when
-GCAM-KAIST loads nzk-emissions' CAPSS-based input files.
+APHIAM is for GCAM modelers. You drop the output of your GCAM runs in and pick your region. For
+every scenario against a reference scenario, you get air pollutant emissions placed on the map
+with the region's data package, PM2.5 from InMAP, and the deaths attributable to that PM2.5 by
+district, province and region. The emissions are GCAM's own, or the region's emission factors
+applied to GCAM's activity. South Korea's main runs take GCAM-KAIST's own, which are calibrated
+to Korea's national emission inventory (CAPSS), where it covers the source, when GCAM-KAIST
+loads nzk-emissions' CAPSS-based non-CO2 input files.
 
 It is not a tool for air quality or health specialists. InMAP is a reduced-complexity air
 quality model, or RCM (Tessum et al. 2017, Thakrar et al. 2022), and the health impact

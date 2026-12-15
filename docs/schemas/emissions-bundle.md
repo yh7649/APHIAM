@@ -47,10 +47,10 @@ emissions travel before reaching people.
 ## On GCAM's own masses
 
 A region config may give its emissions package `gcam_mass_args` ([`regions.md`](../regions.md)).
-These are the extra command arguments that make the package take emission masses from GCAM
-instead of computing them. With `aphiam run --emissions-mass gcam`, or a region config whose
-`emissions.mass` is `gcam` (Korea's), APHIAM writes the activity folder's emissions tables
-([`gcam-activity.md`](gcam-activity.md), "Optional: GCAM's own emissions"), runs the
+These are the extra command arguments that make the package take emission masses from GCAM instead
+of computing them. With `aphiam run --emissions-mass gcam`, or without that option on a region
+config whose `emissions.mass` is `gcam` (Korea's), APHIAM writes the activity folder's emissions
+tables ([`gcam-activity.md`](gcam-activity.md), "Optional: GCAM's own emissions"), runs the
 package's command with those arguments added, and requires the manifest's `mass_source` to be
 `gcam`.
 

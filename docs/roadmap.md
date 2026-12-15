@@ -68,12 +68,14 @@ explains how to update and release APHIAM. The modeling choices are in
    - **Outputs.** Show the emission factor table and the emissions maps in the report (and,
      after v1, the app), not only as files in the run folder.
    - **Docs.** A short guide for collaborators.
-   - **Pins.** `configs/regions/korea.yaml` pins the public nzk-emissions at v1.2.0
-     (2026-12-11), the public nzk-airquality at v0.3.1 (2026-12-11) and the public
-     nzk-health at v0.3.0 (2026-12-11). Every user gets power calibrated to CAPSS 2021,
-     because the config passes `--power-factors capss_only`. The KEPCO plug-in is listed under
-     `plugins:` at v1.0.1 and changes no factor unless the command says `--power-factors
-     kepco` (aphiam-R3). The run record keeps the command and the plug-in pins.
+   - **Pins.** `configs/regions/korea.yaml` pins the public nzk-emissions at v1.2.0 (2026-12-11),
+     the public nzk-airquality at v0.3.1 (2026-12-11) and the public nzk-health at v0.3.0
+     (2026-12-11). In package mode every user gets power calibrated to CAPSS 2021, because the
+     config passes `--power-factors capss_only`. With `mass: gcam`, power's mass of a pollutant
+     GCAM-KAIST reports follows the non-CO2 input files GCAM-KAIST loaded, and is CEDS-based
+     without them. The KEPCO plug-in is listed under `plugins:` at v1.0.1 and changes no factor
+     unless the command says `--power-factors kepco` (aphiam-R3). The run record keeps the command
+     and the plug-in pins.
 
    nzk-emissions also runs on its own (`build --scenarios`), through APHIAM's GCAM reader at
    a pinned version, so both ways in give the same results.
