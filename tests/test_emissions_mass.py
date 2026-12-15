@@ -170,12 +170,12 @@ def test_the_command_line_and_the_app_pass_the_choice_on() -> None:
     assert argv[argv.index("--emissions-mass") + 1] == "package"
 
 
-def test_korea_offers_gcam_masses_but_keeps_its_package_by_default() -> None:
-    # nzk-emissions v0.3.0 and later have `build --mass-source gcam`.
-    # Korea's default stays its package.
+def test_korea_takes_gcam_masses_by_default() -> None:
+    # nzk-emissions v0.3.0 and later have `build --mass-source gcam`. Korea's main runs take
+    # GCAM-KAIST's own masses (nzk-emissions' S5, 2026-12-15), and package is the check.
     korea = load_region("korea")
     assert korea.provider("emissions").gcam_mass_args == ("--mass-source", "gcam")
-    assert korea.settings["emissions"]["mass"] == "package"
+    assert korea.settings["emissions"]["mass"] == "gcam"
 
 
 def test_kept_emissions_are_rebuilt_when_the_command_or_a_plugin_pin_changes(

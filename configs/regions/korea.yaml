@@ -21,10 +21,13 @@ activity:
   power_sector: gcam
 
 emissions:
-  # package: nzk-emissions computes the masses from GCAM's activity and Korean factors.
-  # gcam: GCAM's own non-CO2 masses, spatially allocated by nzk-emissions (through
-  # gcam_mass_args below).
-  mass: package
+  # gcam: GCAM-KAIST's own non-CO2 masses, spatially allocated by nzk-emissions (through
+  # gcam_mass_args below). The main runs use it (nzk-emissions' S5,
+  # gcam-emissions-for-main-runs, 2026-12-15). It needs a GCAM-KAIST that loads nzk-emissions'
+  # CAPSS-based non-CO2 input files, or the masses are CEDS-based.
+  # package: nzk-emissions computes the masses from GCAM's activity and Korean factors, the
+  # check beside the main runs (aphiam run --emissions-mass package).
+  mass: gcam
 
 # The InMAP release in configs/inmap/ to run.
 inmap: global_inmap
